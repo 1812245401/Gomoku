@@ -1,5 +1,0 @@
-<resources>
-    <style name="LaunchTheme" parent="PlatformLaunch">
-        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
-    </style>
-</resources>

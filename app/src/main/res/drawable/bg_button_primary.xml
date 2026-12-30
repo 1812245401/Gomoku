@@ -1,18 +1,1 @@
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_enabled="false"><shape>
-        <solid android:color="@color/inactive"/>
-        <corners android:radius="32dp"/>
-    </shape></item>
-    <item android:state_pressed="true"><shape>
-        <solid android:color="@color/ctaStart"/>
-        <corners android:radius="32dp"/>
-    </shape></item>
-    <item android:state_activated="true"><shape>
-        <solid android:color="@color/stop"/>
-        <corners android:radius="32dp"/>
-    </shape></item>
-    <item><shape>
-        <gradient android:startColor="@color/ctaStart" android:endColor="@color/ctaEnd" android:angle="270"/>
-        <corners android:radius="32dp"/>
-    </shape></item>
-</selector>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"><item android:state_enabled="false"><shape><solid android:color="#B9C8BF" /><corners android:radius="14dp" /></shape></item><item><shape><solid android:color="#245C4D" /><corners android:radius="14dp" /></shape></item></selector>

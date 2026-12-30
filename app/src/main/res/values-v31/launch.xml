@@ -1,6 +1,0 @@
-<resources>
-    <style name="PlatformLaunch" parent="AppTheme">
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_mark</item>
-        <item name="android:windowSplashScreenBackground">@color/canvas</item>
-    </style>
-</resources>

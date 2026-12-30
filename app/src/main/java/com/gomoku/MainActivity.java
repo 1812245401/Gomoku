@@ -1,845 +1,1328 @@
 package com.gomoku;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
+import android.app.Activity;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.os.Build;
-import android.os.PowerManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
+import android.util.Log;
+import android.view.MenuItem;
 import android.view.View;
-import android.widget.SeekBar;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
+
 import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** Coordinates study state, review, and persistence. Search and file I/O own separate lifecycles. */
-public class MainActivity extends StudyActivity {
-    private BoardView board;
-    private TextView count, turn, brand, returnButton;
-    private int returnPly;
-    private MoveSlider history;
-    private View setupTurn;
-    private AnalysisController analysis;
-    private StudyInspector inspector;
-    private PositionSummary summary;
-    private ContinuationBar continuations;
-    private MoveStrip moveStrip;
-    private ReviewPanel sheet;
-    private android.app.Dialog reviewDialog;
-    private StudyDocuments documents;
-    private LaunchMotion opening;
-    private RecordManager records;
-    private SgfIO.Game game = new SgfIO.Game();
-    private boolean renju, numbers, showForbidden = true, applying, dragging, resume;
-    private String extras,recordId,serialized;
-    private java.util.BitSet annotatedPlies;
-    private long documentRevision = -1, studyNumber;
-    private Toast message;
-    private android.app.Dialog form;
-    private EditorDraft.Capture capture;
+public class MainActivity extends Activity {
 
-    private static final class Retained {
-        EditorDraft draft;
-        StudyDocuments.Incoming incoming;
-        LibraryTransfer transfer;
-        AnalysisController.Recent recent;
-        long study;
-        int returnPly;
-    }
-    // Session-only. Never copy a removed variation into a library row or an export.
-    private String undoPruning;
+    /*
+     * 文件导入 / 导出请求码。
+     * REQ_EXPORT_SGF：ACTION_CREATE_DOCUMENT 选定导出目标后回调。
+     * REQ_IMPORT_SGF：ACTION_OPEN_DOCUMENT 选定源文件后回调。
+     */
+    private static final int REQ_EXPORT_SGF = 1001;
+    private static final int REQ_IMPORT_SGF = 1002;
+    /*
+     * REQ_RECOGNIZE：图片识谱（RecognizeActivity）返回识别结果后回调。
+     * 结果不走文件，直接在 Intent extra 里带回四元组 move 串。
+     */
+    private static final int REQ_RECOGNIZE = 1003;
 
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        setContentView(R.layout.activity_main);
+    /*
+     * 棋谱 MIME 类型。与 .sgf 附件一致，
+     * 便于其它棋谱软件识别；部分系统不认时用通配类型兜底。
+     */
+    private static final String SGF_MIME = "application/x-go-sgf";
+
+    /*
+     * 待导出的 SGF 内容。CREATE_DOCUMENT 回调时用这个字符串写盘。
+     */
+    private String pendingExportSgf;
+    private String pendingExportName;
+
+    private BoardView boardView;
+
+    private Button btnPass, btnClear, btnPrev, btnNext, btnShowNumbers;
+    private Button btnEngineKataGo, btnEngineRapfi, btnRenju, btnFreestyle;
+    private Button btnStart, btnStop, btnSave, btnMenu;
+
+    private TextView tvStatus, tvTurnStatus;
+
+    private EngineManager engineManager;
+    private RecordManager recordManager;
+
+    private boolean engineReady = false;
+    private int currentEngine = EngineManager.ENGINE_KATAGO;
+    private boolean isRenju = false;
+    private boolean isAnalyzing = false;
+    private boolean showNumbers = false;
+    private boolean destroyed = false;
+
+    /*
+     * 当前棋盘是否来自「拍照识谱」。
+     * 识别谱禁止保存（btnSave / 保存对话框）、也就不会进入棋谱库，
+     * 从而从源头消除「识别谱导出 SGF 非法」的问题。
+     * 该标记随自动存档持久化，旋转屏幕 / 重启后仍保持禁止保存状态。
+     */
+    private boolean recognized = false;
+
+    /*
+     * 分别隔离：
+     * 1. 不同引擎启动实例
+     * 2. 延迟分析任务
+     * 3. 不同分析请求的 UI 输出
+     */
+    private int engineSession = 0;
+    private int analyzeSession = 0;
+    private long activeAnalysisId = -1;
+
+    private static final Pattern RAPFI_MOVE =
+            Pattern.compile("^(\\d{1,2}),(\\d{1,2})");
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+
         UiTheme.applySystemBars(this);
-        opening=LaunchMotion.install(this,state);
-        board = findViewById(R.id.boardView);
-        history = findViewById(R.id.history);
-        // The model owns the cursor. Framework view-state restoration is otherwise applied a second time.
-        history.setSaveEnabled(false);
-        count = findViewById(R.id.count);
-        turn = findViewById(R.id.tvTurnStatus);
-        brand = findViewById(R.id.brand);
-        returnButton = findViewById(R.id.btnReturnPly);
-        records = new RecordManager(this);
-        documents = new StudyDocuments(this,records,state);
-        analysis = new AnalysisController(this,createEngineManager());
-        summary = findViewById(R.id.positionSummary);
-        continuations = findViewById(R.id.continuations);
-        moveStrip = findViewById(R.id.moveStrip);
-        summary.setOnClickListener(v -> {
-            if (summary.comparing()) reviewVariation(board.getDisplayCount());
-            else comment();
+        setContentView(R.layout.activity_main);
+
+        boardView = (BoardView) findViewById(R.id.boardView);
+
+        btnPass = (Button) findViewById(R.id.btnPass);
+        btnClear = (Button) findViewById(R.id.btnClear);
+        btnPrev = (Button) findViewById(R.id.btnPrev);
+        btnNext = (Button) findViewById(R.id.btnNext);
+        btnShowNumbers = (Button) findViewById(R.id.btnShowNumbers);
+
+        btnEngineKataGo = (Button) findViewById(R.id.btnEngineKataGo);
+        btnEngineRapfi = (Button) findViewById(R.id.btnEngineRapfi);
+        btnRenju = (Button) findViewById(R.id.btnRenju);
+        btnFreestyle = (Button) findViewById(R.id.btnFreestyle);
+
+        btnStart = (Button) findViewById(R.id.btnStartAnalyze);
+        btnStop = (Button) findViewById(R.id.btnStopAnalyze);
+        btnSave = (Button) findViewById(R.id.btnSave);
+        btnMenu = (Button) findViewById(R.id.btnMenu);
+
+        tvStatus = (TextView) findViewById(R.id.tvStatus);
+        tvTurnStatus = (TextView) findViewById(R.id.tvTurnStatus);
+
+        recordManager = new RecordManager(this);
+        engineManager = new EngineManager(this);
+
+        restoreAutoGame();
+        updateTurnText();
+
+        boardView.setOnTurnChangeListener(
+                new BoardView.OnTurnChangeListener() {
+                    @Override
+                    public void onTurnChanged(boolean isBlack) {
+                        onPositionChanged();
+                    }
+                });
+
+        btnPass.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boardView.passTurn();
+
+                if (!isAnalyzing) {
+                    tvStatus.setText("已停一手");
+                }
+            }
         });
-        inspector = findViewById(R.id.inspector);
-        inspector.attach(this,analysis);
-        resume = state != null && state.getBoolean("analyzing");
-        bind();
-        if (!restore(false)) {
-            setRule(false);
-            refresh();
-        }
-        if (state != null && state.getBoolean("reviewing")) analysis.resumeReview();
-        if (state != null && state.getBoolean("reportVisible")) {
-            android.content.res.Configuration config = getResources().getConfiguration();
-            if (StudyLayout.tablet(config.screenWidthDp,config.screenHeightDp)) inspector.showReview();
-            else reviewSheet();
-        }
-        if (state == null) documents.receive(getIntent());
-        Retained retained = (Retained)getLastNonConfigurationInstance();
-        if (retained == null) return;
-        if (retained.draft != null) {
-            EditorDraft draft = retained.draft;
-            if (draft.kind == EditorDraft.Kind.NOTE)
-                new AnnotationSheet(this,board,game,this::edited,draft);
-            else if (draft.kind == EditorDraft.Kind.DETAILS)
-                StudyDetails.show(this,game,this::edited,draft);
-            else if (draft.kind == EditorDraft.Kind.TRIAL)
-                new VariationPreview(this,board,renju,draft.candidate,draft.trialStart,draft);
-            else documents.restoreDraft(draft);
-        }
-        studyNumber=retained.study;
-        analysis.recent=retained.recent;
-        returnPly=retained.returnPly;
-        bindReturn();
-        documents.reattach(retained.transfer);
-        documents.resumeImport(retained.incoming);
-    }
 
-    void rememberForm(android.app.Dialog dialog,EditorDraft.Capture source) {
-        form=dialog;
-        capture=source;
-        dialog.setOnDismissListener(d -> {
-            if (form==dialog) { form=null; capture=null; }
+        btnClear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stopCurrentAnalysis();
+                boardView.clearBoard();
+                recognized = false;
+                saveAutoGame();
+                tvStatus.setText("棋盘已清空");
+            }
         });
+
+        btnPrev.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                /*
+                 * 原 BoardView 在只有一手时 prevMove 会得到 -1，
+                 * 而 -1 又代表显示全部。这里处理该边界情况，
+                 * 不需要为此替换整个 BoardView。
+                 */
+                if (boardView.getCurrentIndex() == -1
+                        && boardView.getFullHistory().size() == 1) {
+
+                    boardView.setCurrentIndex(-2);
+                    boardView.clearAnalysis();
+                    boardView.refreshAnalysis();
+                    onPositionChanged();
+                } else {
+                    boardView.prevMove();
+                }
+
+                if (!isAnalyzing) {
+                    tvStatus.setText("上一手");
+                }
+            }
+        });
+
+        btnNext.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boardView.nextMove();
+
+                if (!isAnalyzing) {
+                    tvStatus.setText("下一手");
+                }
+            }
+        });
+
+        btnShowNumbers.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showNumbers = !showNumbers;
+                boardView.setShowNumbers(showNumbers);
+                btnShowNumbers.setText(showNumbers ? "编号:开" : "编号:关");
+                saveAutoGame();
+            }
+        });
+
+        btnEngineKataGo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (currentEngine != EngineManager.ENGINE_KATAGO) {
+                    switchEngine(EngineManager.ENGINE_KATAGO);
+                }
+            }
+        });
+
+        btnEngineRapfi.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (currentEngine != EngineManager.ENGINE_RAPFI) {
+                    switchEngine(EngineManager.ENGINE_RAPFI);
+                }
+            }
+        });
+
+        btnRenju.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!isRenju) {
+                    isRenju = true;
+                    saveAutoGame();
+                    applyRuleHot();
+                }
+            }
+        });
+
+        btnFreestyle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (isRenju) {
+                    isRenju = false;
+                    saveAutoGame();
+                    applyRuleHot();
+                }
+            }
+        });
+
+        btnStart.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!engineReady) {
+                    return;
+                }
+
+                analyzeSession++;
+                isAnalyzing = true;
+                doAnalyze();
+            }
+        });
+
+        btnStop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stopCurrentAnalysis();
+                tvStatus.setText("已停止分析");
+            }
+        });
+
+        btnSave.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                /*
+                 * 拍照识谱得到的棋谱禁止保存（用户需求）：
+                 * 从源头阻断，识别谱不会进入棋谱库，也就不会出现导出问题。
+                 */
+                if (recognized) {
+                    Toast.makeText(
+                            MainActivity.this,
+                            "拍照识谱的棋谱禁止保存",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                showSaveDialog();
+            }
+        });
+
+        btnMenu.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                PopupMenu popup =
+                        new PopupMenu(MainActivity.this, btnMenu);
+
+                popup.getMenu().add(0, 1, 0, "我的棋谱");
+                popup.getMenu().add(0, 2, 0, "导入棋谱");
+                popup.getMenu().add(0, 4, 0, "图片识谱");
+                popup.getMenu().add(0, 3, 1, "关于");
+
+                popup.setOnMenuItemClickListener(
+                        new PopupMenu.OnMenuItemClickListener() {
+                            @Override
+                            public boolean onMenuItemClick(MenuItem item) {
+                                if (item.getItemId() == 1) {
+                                    showRecordsDialog();
+                                    return true;
+                                }
+                                if (item.getItemId() == 2) {
+                                    showImportMenu();
+                                    return true;
+                                }
+
+                                if (item.getItemId() == 3) {
+                                    startActivity(
+                                            new Intent(
+                                                    MainActivity.this,
+                                                    AboutActivity.class));
+                                    return true;
+                                }
+                                if (item.getItemId() == 4) {
+                                    /*
+                                     * 图片识谱：交给 RecognizeActivity。
+                                     * 识别逻辑由该 Activity 内的 WebView 调用
+                                     * assets/recognize/recognize.js（半步原样切片）完成。
+                                     */
+                                    startActivityForResult(
+                                            new Intent(
+                                                    MainActivity.this,
+                                                    RecognizeActivity.class),
+                                            REQ_RECOGNIZE);
+                                    return true;
+                                }
+
+
+                                return false;
+                            }
+                        });
+
+                popup.show();
+            }
+        });
+
+        updateButtons();
+
+        tvStatus.setText("正在准备文件...");
+
+        String error = engineManager.prepareFiles();
+
+        if (error != null) {
+            tvStatus.setText("文件准备失败：" + error);
+        } else {
+            restartCurrentEngine();
+        }
     }
 
-    @Override public Object onRetainNonConfigurationInstance() {
-        Retained state = new Retained();
-        if (form != null && form.isShowing()) state.draft = capture.collect();
-        state.incoming = documents.retainImport();
-        state.transfer = documents.detach();
-        state.study=studyNumber;
-        state.recent=analysis.recent;
-        state.returnPly=returnPly;
-        return state;
+    private void updateTurnText() {
+        tvTurnStatus.setText(
+                boardView.isBlackTurn()
+                        ? "当前执子：黑方"
+                        : "当前执子：白方");
     }
 
-    @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        documents.receive(intent);
+    private void onPositionChanged() {
+        updateTurnText();
+        saveAutoGame();
+
+        /*
+         * 先让已经进入 UI 队列的旧输出失效。
+         */
+        activeAnalysisId = -1;
+        final int session = ++analyzeSession;
+
+        engineManager.stopAnalysis();
+
+        boardView.clearAnalysis();
+        boardView.refreshAnalysis();
+
+        if (currentEngine == EngineManager.ENGINE_KATAGO
+                && isAnalyzing
+                && engineReady) {
+
+            tvStatus.setText("局面已更新，正在重新分析...");
+
+            /*
+             * 连点时只分析最后一个局面。
+             */
+            boardView.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (destroyed || session != analyzeSession) return;
+
+                    if (isAnalyzing && engineReady) {
+                        doAnalyze();
+                    }
+                }
+            }, 120);
+
+        } else if (isAnalyzing) {
+            isAnalyzing = false;
+            boardView.setAnalyzing(false);
+            tvStatus.setText("局面已变化，请重新点击开始分析");
+        }
     }
 
-    EngineManager createEngineManager() { return new EngineManager(this); }
+    private void stopCurrentAnalysis() {
+        analyzeSession++;
+        activeAnalysisId = -1;
+        isAnalyzing = false;
 
-    // One anchor for nested inspections. A real edit or a switch to another
-    // variation clears it. A short tap on a stone never seeks.
-    private void bindReturn() {
-        if (returnPly>board.getTotalCount() || (!dragging && returnPly==board.getDisplayCount()))
-            returnPly=0;
-        if (returnPly<=0) {
-            returnButton.setVisibility(View.GONE);
+        if (boardView != null) {
+            boardView.setAnalyzing(false);
+        }
+
+        if (engineManager != null) {
+            engineManager.stopAnalysis();
+        }
+    }
+
+    private void doAnalyze() {
+        if (destroyed || !engineReady || !isAnalyzing) return;
+
+        activeAnalysisId = -1;
+
+        boardView.setAnalyzing(true);
+        boardView.clearAnalysis();
+        boardView.refreshAnalysis();
+
+        tvStatus.setText(
+                boardView.isBlackTurn()
+                        ? "正在分析黑方..."
+                        : "正在分析白方...");
+
+        activeAnalysisId = engineManager.analyze(
+                boardView.getMoveHistory(),
+                boardView.isBlackTurn());
+    }
+
+    private void switchEngine(int engine) {
+        currentEngine = engine;
+        saveAutoGame();
+        restartCurrentEngine();
+    }
+
+    private void restartCurrentEngine() {
+        stopCurrentAnalysis();
+
+        engineReady = false;
+        final int session = ++engineSession;
+        final int engineType = currentEngine;
+
+        updateButtons();
+
+        String name =
+                engineType == EngineManager.ENGINE_KATAGO
+                        ? "KataGo" : "Rapfi";
+
+        tvStatus.setText("正在启动 " + name + "...");
+
+        engineManager.startEngine(
+                engineType,
+                isRenju,
+                createCallback(session, engineType));
+    }
+
+    /*
+     * 热切换规则：不重启进程、不重载模型。
+     * 引擎未就绪时降级为重新启动（保证状态一致）。
+     */
+    private void applyRuleHot() {
+        String name =
+                currentEngine == EngineManager.ENGINE_KATAGO
+                        ? "KataGo" : "Rapfi";
+
+        if (!engineReady) {
+            /* 引擎还没就绪，没有办法热切，退回重启。 */
+            restartCurrentEngine();
             return;
         }
-        if (returnButton.getVisibility()==View.VISIBLE) return;
-        returnButton.setText(getString(R.string.return_to_ply,returnPly));
-        returnButton.setVisibility(View.VISIBLE);
-        UiTheme.reveal(returnButton);
-    }
 
-    private void bind() {
-        board.onRecall(ply -> {
-            if (dragging) return;
-            if (returnPly==0) returnPly=board.getDisplayCount();
-            board.review(ply);
-        });
-        returnButton.setOnClickListener(v -> {
-            if (returnPly>0 && !dragging) board.review(returnPly);
-        });
-        board.setBeforeBranch((x,y,color) -> {
-            int end=game.setup+board.getDisplayCount();
-            int existing=game.continuation(end,x,y,color);
-            if (existing>=0) {
-                game.select(existing);
-                apply(game,end);
-                return false;
-            }
-            if (end >= GamePosition.LIMIT) {
-                tip("已达棋谱手数上限，可回退后继续研究");
-                return false;
-            }
-            if (end == game.moves.size()) {
-                if (game.fits(end+1)) return true;
-                tip("棋谱已满，请先整理分支");
-                return false;
-            }
-            if (!game.archive(game.moves,end+1)) {
-                tip("变化已满，请另存或整理分支后继续");
-                return false;
-            }
-            invalidateExtras();
-            UiTheme.reveal(count);
-            count.announceForAccessibility("原线路已保留");
-            return true;
-        });
-        board.setOnTurnChangeListener(black -> {
-            if (applying) return;
-            boolean edited = documentRevision != board.revision();
-            if (edited) {
-                returnPly=0;
-                undoPruning = null;
-                game.setup = board.setupCount();
-                game.firstBlack = board.firstBlack();
-                game.moves.clear();
-                game.moves.addAll(board.getFullHistory());
-                documentRevision = board.revision();
-                serialized = null;
-            }
-            refresh();
-            // Cursor changes during a scrub are previews. Visiting the last move
-            // on the way back must not end a previously active analysis.
-            if (edited || !dragging) analysis.position(true);
-            if (!dragging) persist();
-        });
-        findViewById(R.id.btnScan).setOnClickListener(v -> documents.scan());
-        findViewById(R.id.btnLibrary).setOnClickListener(v -> documents.library());
-        findViewById(R.id.btnSave).setOnClickListener(v -> documents.save(game.name));
-        findViewById(R.id.btnMenu).setOnClickListener(this::menu);
-        findViewById(R.id.btnPrev).setOnClickListener(v -> board.prevMove());
-        findViewById(R.id.btnPrev).setOnLongClickListener(v -> { board.review(0); return true; });
-        findViewById(R.id.btnNext).setOnClickListener(v -> board.nextMove());
-        findViewById(R.id.btnNext).setOnLongClickListener(v -> { board.review(board.getTotalCount()); return true; });
-        findViewById(R.id.btnClear).setOnClickListener(v -> {
-            if (canSave()) open(new SgfIO.Game());
-            else if (records.canRestore()) restore(true);
-        });
-        findViewById(R.id.btnShowNumbers).setOnClickListener(v -> {
-            numbers = !numbers;
-            board.setShowNumbers(numbers);
-            v.setSelected(numbers);
-            persist();
-        });
-        findViewById(R.id.quickOpen).setOnClickListener(v -> documents.importSgf(0));
-        findViewById(R.id.quickPaste).setOnClickListener(v -> documents.importSgf(1));
-        findViewById(R.id.btnReview).setOnClickListener(v -> {
-            if (board.getTotalCount()==0) return;
-            if (inspector.showingReview()) leaveReport();
-            else if (inspector.getVisibility()==View.VISIBLE) {
-                if (analysis.active() && !analysis.busy()) analysis.stop();
-                inspector.showReview();
-            } else reviewSheet();
-        });
-        findViewById(R.id.btnPass).setOnClickListener(v -> board.passTurn());
-        findViewById(R.id.btnFreestyle).setOnClickListener(v -> changeRule(false));
-        findViewById(R.id.btnRenju).setOnClickListener(v -> changeRule(true));
-        count.setOnClickListener(v -> lines());
-        findViewById(R.id.showTree).setOnClickListener(v -> tree());
-        turn.setOnClickListener(v -> comment());
-        brand.setOnClickListener(v -> details());
-        history.onPrecisionChanged(this::previewPly);
-        history.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                if (fromUser) { board.review(value); previewPly(); }
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) {
-                dragging = true;
-                analysis.pauseDrag();
-                previewPly();
-            }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
-                // On interruption MoveSlider has rolled its progress back.
-                board.review(bar.getProgress());
-                dragging = false;
-                bindReturn();
-                ((StudyLayout)findViewById(R.id.studyLayout)).previewPly(null,0f);
-                persist();
-                analysis.position(false);
-            }
-        });
-    }
+        tvStatus.setText(
+                name + " 就绪 · "
+                        + (isRenju ? "有禁手" : "无禁手"));
 
-    boolean seeking() { return dragging; }
+        updateButtons();
 
-    private void previewPly() {
-        if (!dragging)return;
-        int cursor=board.getDisplayCount();
-        String label="开局";
-        if(cursor>0) {
-            int[] m=game.moves.get(game.setup+cursor-1);
-            label="第 "+cursor+" 手  ·  "+(m[2]==1?"黑 ":"白 ")+(m[0]<0?"停一手":Coordinates.label(m[0],m[1]));
+        stopCurrentAnalysis();
+        engineManager.changeRule(isRenju);
+
+        /* 规则变了，当前盘面结论作废：立即按新规则重跑一次。 */
+        if (isAnalyzing) {
+            doAnalyze();
         }
-        if (history.precise())label="细调   "+label;
-        ((StudyLayout)findViewById(R.id.studyLayout)).previewPly(label,cursor/(float)history.getMax());
     }
 
-    private void menu(View anchor) {
-        StudyMenu menu = new StudyMenu(this);
-        menu.add(R.drawable.ic_import_file,"导入 SGF",documents::importMenu);
-        if (canSave()) menu.add(R.drawable.ic_export_file,"导出当前棋谱",() -> documents.exportOptions(snapshot(game.name)));
-        menu.add(R.drawable.ic_info,"棋局信息",this::details);
-        menu.group();
-        menu.add(R.drawable.ic_pencil,"注释与标记",this::comment);
-        if (game.annotated()) menu.add(R.drawable.ic_notes,getString(R.string.annotation_index),this::annotations);
-        if (!game.alternatives.isEmpty())
-            menu.add(R.drawable.ic_branch,"变化分支  ·  " + game.alternatives.size(),this::lines);
-        if (undoPruning != null) menu.add(R.drawable.ic_revert,"撤销移除变化",this::undoRemoval);
-        if (renju) menu.add(R.drawable.ic_eye,showForbidden ? "隐藏禁手标记" : "显示禁手标记",() -> {
-            showForbidden = !showForbidden;
-            board.setShowForbidden(showForbidden);
-            persist();
-        });
-        if (findViewById(R.id.btnPass).getVisibility() != View.VISIBLE && board.outcome().code == BoardResult.NONE)
-            menu.add(R.drawable.ic_pass,"停一手",board::passTurn);
-        if (canSave() && records.canRestore()) menu.add(R.drawable.ic_revert,"恢复上一局",() -> restore(true));
-        menu.group();
-        menu.add(R.drawable.ic_manual,"关于弈研",() -> startActivity(new Intent(this,AboutActivity.class)));
-        menu.show(anchor);
+    private EngineManager.EngineCallback createCallback(
+            final int session,
+            final int engineType) {
+
+        return new EngineManager.EngineCallback() {
+            @Override
+            public void onReady() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed || session != engineSession) return;
+
+                        engineReady = true;
+                        updateButtons();
+
+                        String name =
+                                engineType == EngineManager.ENGINE_KATAGO
+                                        ? "KataGo" : "Rapfi";
+
+                        tvStatus.setText(
+                                name + " 就绪 · "
+                                        + (isRenju ? "有禁手" : "无禁手"));
+                    }
+                });
+            }
+
+            @Override
+            public void onAnalysisOutput(
+                    final long analysisId,
+                    final String line) {
+
+                /*
+                 * 所有界面状态的读取、校验和更新都放在 UI 线程。
+                 * 这里必须校验输出自带的编号，不能只检查 isAnalyzing。
+                 */
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed
+                                || session != engineSession
+                                || !engineReady
+                                || !isAnalyzing
+                                || analysisId != activeAnalysisId) {
+                            return;
+                        }
+
+                        if (engineType == EngineManager.ENGINE_KATAGO) {
+                            if (line.trim().startsWith("info move ")) {
+                                parseKataGoMulti(line);
+                            }
+                        } else {
+                            parseRapfiBest(line);
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onError(final String message) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed || session != engineSession) return;
+
+                        engineReady = false;
+                        isAnalyzing = false;
+                        activeAnalysisId = -1;
+                        analyzeSession++;
+
+                        boardView.setAnalyzing(false);
+                        updateButtons();
+                        tvStatus.setText(message);
+                    }
+                });
+            }
+        };
     }
 
-    private void details() { StudyDetails.show(this,game,this::edited,null); }
-
-    private void invalidateExtras() {
-        extras=null;
-        annotatedPlies=null;
-    }
-
-    private void edited() {
-        undoPruning = null;
-        invalidateExtras();
-        refresh();
-        persist();
-    }
-
-    private void undoRemoval() {
-        if (undoPruning==null) return;
-        GameRecord old=snapshot(game.name);
-        old.extras=undoPruning;
+    /*
+     * 在 UI 线程调用。
+     * 胜率直接使用引擎输出，不根据黑白手动做 1 - winrate。
+     */
+    private void parseKataGoMulti(String line) {
         try {
-            // Validate the entire saved tree before modifying the current study.
-            game=RecordManager.decode(old);
-        } catch (org.json.JSONException | IllegalArgumentException e) {
-            tip("无法撤销，当前棋谱已保留");
-            return;
-        }
-        extras=undoPruning;
-        undoPruning=null;
-        refresh();
-        persist();
-        tip("已恢复移除的变化");
-    }
+            String[] blocks = line.split("info move\\s+");
+            List<Candidate> candidates = new ArrayList<>();
 
-    private void reviewSheet() {
-        if (reviewDialog != null && reviewDialog.isShowing()) return;
-        ReviewPanel panel = (ReviewPanel)getLayoutInflater().inflate(R.layout.review_report,null);
-        sheet = panel;
-        panel.attach(this,analysis,() -> {
-            if (reviewDialog != null) reviewDialog.dismiss();
-        },false);
-        reviewDialog = new UiDialog.Builder(this).title("整局复盘").input(panel).negative("关闭",null).show();
-        reviewDialog.setOnDismissListener(d -> {
-            if (reviewDialog == d) { sheet = null; reviewDialog = null; }
-        });
-    }
+            for (String block : blocks) {
+                block = block.trim();
 
-    void variation(Candidate move) {
-        new VariationPreview(this,board,renju,move,board.getDisplayCount(),null);
-    }
+                if (block.isEmpty()) continue;
 
-    void reviewVariation(int ply) {
-        ReviewReport report = analysis.report();
-        Candidate move = report == null ? null : report.suggestion(ply);
-        if (move != null) new VariationPreview(this,board,renju,move,ply,null);
-        else tip(getString(R.string.old_variation));
-    }
+                String[] tokens = block.split("\\s+");
+                String move = tokens[0];
 
-    void commit(int startPly,List<int[]> additions) {
-        GamePosition trial = new GamePosition();
-        trial.load(game.moves.subList(0,game.setup+startPly),game.setup,game.firstBlack);
-        for (int[] move : additions) {
-            if (!trial.play(move[0],move[1])) { tip("无法加入这条变化"); return; }
-        }
-        int shared = SgfIO.Game.prefix(game.moves,trial.entries);
-        if (shared == trial.entries.size()) {
-            leaveReport();
-            board.review(trial.total());
-            return;
-        }
-        int existing=game.continuation(trial.entries);
-        if (existing>=0) {
-            leaveReport();
-            game.select(existing);
-            apply(game,trial.end()-1);
-            return;
-        }
-        if (shared < game.moves.size() ? !game.archive(game.moves,trial.entries.size()) : !game.fits(trial.entries.size())) {
-            tip("变化已满，未改动棋盘");
-            return;
-        }
-        leaveReport();
-        game.moves.clear();
-        game.moves.addAll(trial.entries);
-        apply(game,-1);
-    }
+                if ("pass".equalsIgnoreCase(move)
+                        || "resign".equalsIgnoreCase(move)
+                        || move.length() < 2) {
+                    continue;
+                }
 
-    @Override public void onBackPressed() {
-        if (inspector.showingReview()) leaveReport();
-        else super.onBackPressed();
-    }
+                float winrate = -1f;
+                long visits = 0;
+                int order = Integer.MAX_VALUE;
 
-    void leaveReport() {
-        if (reviewDialog != null) reviewDialog.dismiss();
-        if (inspector.showingReview()) inspector.showSteps();
-        if (board.comparisonPoint()>=0) compare(-1,-1);
-    }
+                for (int i = 1; i < tokens.length - 1; i++) {
+                    /*
+                     * pv 后是变化图，不再当作根节点属性解析。
+                     */
+                    if ("pv".equals(tokens[i])) break;
 
-    void compare(int actual,int best) {
-        board.compare(actual,best);
-        refresh();
-    }
+                    if ("winrate".equals(tokens[i])) {
+                        winrate = Float.parseFloat(tokens[++i]);
+                    } else if ("visits".equals(tokens[i])) {
+                        visits = Long.parseLong(tokens[++i]);
+                    } else if ("order".equals(tokens[i])) {
+                        order = Integer.parseInt(tokens[++i]);
+                    }
+                }
 
-    @Override void onSheetsClosed() {
-        if (analysis != null) analysis.onSheetsClosed();
-        if (documents != null) documents.afterSheets();
-    }
+                /*
+                 * kata-analyze 的标准 winrate 为 0～1。
+                 * 不把异常值猜测为百分比，以免掩盖协议差异。
+                 */
+                if (Float.isNaN(winrate)
+                        || Float.isInfinite(winrate)
+                        || winrate < 0f
+                        || winrate > 1f) {
+                    continue;
+                }
 
-    void candidatesUpdated() { inspector.candidatesUpdated(); }
+                char ch = Character.toUpperCase(move.charAt(0));
 
-    void analysisUpdated() {
-        if (summary.comparing() && board.comparisonPoint()<0) refresh();
-        inspector.bind();
-        if (sheet != null) sheet.refresh();
-    }
-    void reviewSaved() { if (!applying) persist(); }
-    String diagram() { return BoardDiagram.freeze(board,renju,numbers,game.marks(board.getDisplayCount())); }
+                if (ch < 'A' || ch > 'P' || ch == 'I') continue;
 
-    void comment() {
-        new AnnotationSheet(this,board,game,this::edited,null);
-    }
+                int col = ch - 'A';
 
-    private void annotations() {
-        SgfIO.Game document=game;
-        long revision=board.revision();
-        new AnnotationIndex(this,game,board.getDisplayCount(),(branch,ply,edit) -> {
-            if (document!=game || revision!=board.revision()) return;
-            if (branch<0) board.review(ply);
-            else {
-                game.select(branch);
-                apply(game,ply==0 ? -2 : game.setup+ply-1);
+                if (ch > 'I') col--;
+
+                int row = 15 - Integer.parseInt(move.substring(1));
+
+                if (col < 0 || col >= 15 || row < 0 || row >= 15) {
+                    continue;
+                }
+
+                String text = String.format(
+                        Locale.US,
+                        "%.1f\n%d",
+                        winrate * 100f,
+                        visits);
+
+                candidates.add(new Candidate(
+                        col, row, winrate, visits, order, text));
             }
-            if (edit) comment();
-        });
-    }
 
-    void follow(int point,long revision,int ply) {
-        if (revision!=board.revision() || ply!=board.getDisplayCount() || ply>=board.getTotalCount()) return;
-        int end=game.setup+ply;
-        int x=point<0 ? -1 : point%15, y=point<0 ? -1 : point/15;
-        int[] move=game.moves.get(end);
-        if (move[0]==x && move[1]==y) { board.nextMove(); return; }
-        int alternate=game.continuation(end,x,y,board.isBlackTurn()?1:2);
-        if (alternate<0) return;
-        game.select(alternate);
-        apply(game,end);
-    }
+            if (candidates.isEmpty()) return;
 
-    void selectFromTree(int branch,int ply) {
-        if (branch<0) {
-            board.review(ply);
-            return;
-        }
-        if (branch>=game.alternatives.size()) return;
-        game.select(branch);
-        apply(game,ply==0 ? -2 : game.setup+ply-1);
-    }
+            Candidate best = candidates.get(0);
 
-    void tree() {
-        if (game.alternatives.isEmpty()) return;
-        if (inspector.getVisibility()==View.VISIBLE && !analysis.active()) {
-            inspector.showSteps();
-            return;
-        }
-        long revision=board.revision();
-        VariationTree map=new VariationTree(this,null);
-        map.setId(R.id.branchTree);
-        int height=getResources().getConfiguration().screenHeightDp;
-        android.app.Dialog dialog=new UiDialog.Builder(this).title(getString(R.string.variation_tree))
-                .width(620).panel(map,Math.max(102,Math.min(height-182,Math.min(470,40+(game.alternatives.size()+1)*68))))
-                .negative("关闭",null).positive("整理分支",this::lines).show();
-        map.bind(game,revision,board.getDisplayCount(),(branch,ply)->{
-            dialog.dismiss();
-            if (revision==board.revision()) selectFromTree(branch,ply);
-        });
-    }
-
-    boolean hasTree() { return inspector.getVisibility()==View.VISIBLE && !analysis.active(); }
-
-    void lines() {
-        int n = game.alternatives.size();
-        if (n == 0) {
-            if (game.annotated()) { annotations(); return; }
-            return;
-        }
-        SgfIO.Game document=game;
-        long revision=board.revision();
-        new BranchDialog(this,document,new BranchDialog.Actions() {
-            private boolean current() { return game==document && board.revision()==revision; }
-            public void select(int i) {
-                if (!current()) return;
-                int shared=SgfIO.Game.prefix(game.moves,game.alternatives.get(i));
-                game.select(i);
-                apply(game,shared < game.moves.size() ? shared : -1);
+            for (Candidate candidate : candidates) {
+                if (candidate.order < best.order
+                        || (candidate.order == best.order
+                        && candidate.visits > best.visits)) {
+                    best = candidate;
+                }
             }
-            public void remove(java.util.BitSet indices) {
-                if (!current() || indices.isEmpty()) return;
-                undoPruning=snapshot(game.name).extras;
-                game.prune(indices);
-                invalidateExtras();
-                refresh();
-                persist();
-                tip("已移除 " + indices.cardinality() + " 条变化，可在“更多”中撤销");
+
+            boardView.clearAnalysis();
+            boardView.setBestPoint(best.col, best.row);
+
+            for (Candidate candidate : candidates) {
+                boardView.setAnalysisPoint(
+                        candidate.col,
+                        candidate.row,
+                        candidate.score,
+                        candidate.text);
             }
-        });
-    }
 
-    private void changeFirst(boolean black) {
-        if (!game.setupOnly() || game.firstBlack==black || board.outcome().code!=BoardResult.NONE) return;
-        game.firstBlack=black;
-        apply(game,-1);
-    }
+            boardView.refreshAnalysis();
 
-    // Import, side selection and playback occupy the same row. Never move
-    // the board when a first move is made or when a photograph is opened.
-    private void bindPlayback(int total) {
-        boolean setup=game.setupOnly();
-        boolean opening=total==0 && !setup && game.alternatives.isEmpty();
-        int timeline=setup || opening ? View.GONE : View.VISIBLE;
-        findViewById(R.id.openingTools).setVisibility(opening ? View.VISIBLE : View.GONE);
-        findViewById(R.id.btnReview).setVisibility(total>0 ? View.VISIBLE : View.GONE);
-        history.setVisibility(timeline);
-        count.setVisibility(timeline);
-        findViewById(R.id.btnPrev).setVisibility(timeline);
-        findViewById(R.id.btnNext).setVisibility(timeline);
-        if (!setup) {
-            if (setupTurn!=null) setupTurn.setVisibility(View.GONE);
-            return;
+            tvStatus.setText(
+                    "KataGo · "
+                            + (boardView.isBlackTurn() ? "黑方行棋" : "白方行棋")
+                            + " · " + candidates.size() + "点");
+
+        } catch (Exception e) {
+            Log.e("MainActivity", "parseKataGoMulti", e);
         }
-        if (setupTurn==null) {
-            setupTurn=this.<android.view.ViewStub>findViewById(R.id.turnStub).inflate();
-            setupTurn.findViewById(R.id.chooseBlack).setOnClickListener(v->changeFirst(true));
-            setupTurn.findViewById(R.id.chooseWhite).setOnClickListener(v->changeFirst(false));
-        }
-        setupTurn.setVisibility(View.VISIBLE);
-        int black=0;
-        for (int[] m:game.moves) if (m[2]==1) black++;
-        TextView b=setupTurn.findViewById(R.id.setupBlackCount);
-        TextView w=setupTurn.findViewById(R.id.setupWhiteCount);
-        UiTheme.update(b,Integer.toString(black));
-        UiTheme.update(w,Integer.toString(game.setup-black));
-        b.setContentDescription(getString(R.string.black_total,black));
-        w.setContentDescription(getString(R.string.white_total,game.setup-black));
-        View first=setupTurn.findViewById(R.id.chooseBlack),second=setupTurn.findViewById(R.id.chooseWhite);
-        first.setSelected(game.firstBlack);
-        second.setSelected(!game.firstBlack);
-        boolean playable=board.outcome().code==BoardResult.NONE;
-        first.setEnabled(playable);
-        second.setEnabled(playable);
     }
 
-    private void refresh() {
-        int current = board.getDisplayCount(), total = board.getTotalCount();
-        boolean black = board.isBlackTurn();
-        String title = board.outcome().code == BoardResult.NONE ? black ? "黑方落子" : "白方落子" : board.outcome().title();
-        if (annotatedPlies==null) annotatedPlies=game.annotationPlies();
-        String path=annotatedPlies.get(current) ? game.key(game.moves,game.setup+current) : null;
-        java.util.Map<Integer,String> marks = path==null ? null : game.marks.get(path);
-        if (marks==null) marks=java.util.Collections.emptyMap();
-        String note=game.notes.get(path),name=game.titles.get(path);
-        board.setMarks(marks);
-        int[] junction=game.junction(current,black ? 1 : 2);
-        board.setJunction(junction);
-        continuations.bind(this,board.comparisonPoint()<0 ? junction : null,board.revision(),current);
-        summary.bind(game,current,name,note,marks.size(),board.comparisonPoint());
-        boolean annotated = !marks.isEmpty() || note!=null || name!=null;
-        UiTheme.update(turn,title);
-        turn.setContentDescription(title + (annotated ? "，查看注释" : "，添加注释与标记"));
-        int result = board.outcome().code;
-        View disk = findViewById(R.id.turnStone);
-        disk.setVisibility(result == BoardResult.BOTH || result == BoardResult.DRAW ? View.INVISIBLE : View.VISIBLE);
-        boolean blackLabel = result == BoardResult.NONE ? black : result != BoardResult.WHITE;
-        disk.setBackgroundResource(blackLabel ? R.drawable.bg_stone_black : R.drawable.bg_stone_white);
-        findViewById(R.id.btnShowNumbers).setSelected(numbers);
-        boolean hasContent=canSave();
-        // A blank board makes room for Undo in the same place as New Game.
-        TextView fresh=findViewById(R.id.btnClear);
-        boolean recover=!hasContent && records.canRestore();
-        int titleRes=recover ? R.string.restore_game : R.string.new_game;
-        if (!Integer.valueOf(titleRes).equals(fresh.getTag())) {
-            fresh.setTag(titleRes);
-            fresh.setText(titleRes);
-            fresh.setContentDescription(recover ? "恢复上一局" : "新局，自动保留上一局");
-            fresh.setCompoundDrawablesRelativeWithIntrinsicBounds(0,recover ? R.drawable.ic_revert : R.drawable.ic_plus,0,0);
-        }
-        fresh.setEnabled(hasContent || recover);
-        fresh.setVisibility(hasContent || recover ? View.VISIBLE : View.GONE);
-        View save=findViewById(R.id.btnSave);
-        save.setEnabled(hasContent);
-        save.setVisibility(hasContent ? View.VISIBLE : View.GONE);
-        findViewById(R.id.btnPass).setEnabled(board.outcome().code == BoardResult.NONE);
-        findViewById(R.id.btnPrev).setEnabled(current > 0);
-        findViewById(R.id.btnNext).setEnabled(current < total);
-        bindPlayback(total);
-        bindReturn();
-        int oldTotal=history.getMax();
-        if (oldTotal != Math.max(1,total)) history.setMax(Math.max(1,total));
-        history.setEnabled(total > 0);
-        if (!dragging && history.getProgress() != current) history.setProgress(current);
-        boolean hasBranches = !game.alternatives.isEmpty();
-        boolean menu = hasBranches || game.annotated();
-        String suffix = " / " + total + (menu ? " ▾" : "");
-        // Reserve both sides of the fraction for the longest step. Otherwise the
-        // track moves under the finger when going from 100 to 99 or 10 to 9.
-        if (oldTotal!=total || count.isClickable()!=menu) {
-            int widest=(int)Math.ceil(count.getPaint().measureText(total+suffix))+UiTheme.dp(this,2);
-            count.setMinWidth(Math.max(UiTheme.dp(this,48),widest));
-        }
-        UiTheme.update(count,current+suffix);
-        count.setClickable(menu);
-        count.setFocusable(menu);
-        count.setTextColor(getResources().getColor(menu ? R.color.accent : R.color.muted));
-        count.setContentDescription("第 " + current + " 手，共 " + total + " 手"
-                + (hasBranches ? "，切换变化分支" : menu ? "，打开注释目录" : ""));
-        UiTheme.update(brand,game.name == null || game.name.trim().isEmpty() ? "弈研" : game.name);
-        brand.setContentDescription(brand.getText() + "，编辑棋局信息");
-        moveStrip.bind(game,board);
-        inspector.updateRecord(game,name,note);
-    }
+    private void parseRapfiBest(String line) {
+        Matcher matcher = RAPFI_MOVE.matcher(line.trim());
 
-    private void setRule(boolean value) {
-        renju = value;
-        game.rule = value ? "renju" : "freestyle";
-        board.setRenju(value);
-        analysis.rule(value);
-        findViewById(R.id.btnRenju).setSelected(value);
-        findViewById(R.id.btnFreestyle).setSelected(!value);
-    }
+        if (!matcher.find()) return;
 
-    private void changeRule(boolean value) {
-        if (renju == value) return;
-        setRule(value);
-        refresh();
-        analysis.position(false);
-        persist();
-    }
-
-    private boolean ruleOf(SgfIO.Game next) {
-        if (next.rule == null) return renju;
-        String value = next.rule.trim().toLowerCase(Locale.US);
-        if (value.contains("renju") || value.contains("有禁手") || value.contains("连珠")) return true;
-        if (value.contains("free") || value.contains("无禁手") || value.equals("gomoku")) return false;
-        return renju;
-    }
-
-    void open(SgfIO.Game next) { open(next,null); }
-
-    void open(SgfIO.Game next,String reportText) { open(next,reportText,null,-1); }
-
-    void openRecord(GameRecord record) throws org.json.JSONException {
-        openRecord(record,RecordManager.decode(record));
-    }
-
-    void openRecord(GameRecord record,SgfIO.Game parsed) {
-        open(parsed,record.report,record.id,record.index);
-    }
-
-    private void open(SgfIO.Game next,String reportText,String id,int cursor) {
-        if (canSave()) {
-            persist();
-            records.keepPrevious();
-        }
-        boolean clear = next.moves.isEmpty() && !next.needsExtras() && android.text.TextUtils.isEmpty(next.name);
-        if (clear) analysis.stop();
-        studyNumber++;
-        recordId = id;
-        apply(next,cursor,reportText);
-    }
-
-    private void apply(SgfIO.Game next,int index) { apply(next,index,null); }
-
-    private void apply(SgfIO.Game next, int index,String reportText) {
-        displayPosition(next,index,reportText,null);
-        persist();
-    }
-
-    private void displayPosition(SgfIO.Game next,int index,String reportText,String undo) {
-        applying = true;
         try {
-            boolean rule=ruleOf(next);
-            board.loadPosition(next.moves,next.setup,next.firstBlack,index,rule);
-            returnPly=0;
-            undoPruning = undo;
-            if (game != next) analysis.openReports(reportText);
-            game = next;
-            serialized = null;
-            documentRevision = board.revision();
-            invalidateExtras();
-            board.setShowNumbers(numbers);
-            board.setShowForbidden(showForbidden);
-            setRule(rule);
-        } finally { applying = false; }
-        refresh();
-        analysis.position(false);
+            int col = Integer.parseInt(matcher.group(1));
+            int row = 14 - Integer.parseInt(matcher.group(2));
+
+            if (col < 0 || col >= 15 || row < 0 || row >= 15) {
+                return;
+            }
+
+            boardView.clearAnalysis();
+            boardView.setBestPoint(col, row);
+            boardView.setAnalysisPoint(col, row, 1f, "最佳");
+            boardView.refreshAnalysis();
+
+            tvStatus.setText("Rapfi 最佳点");
+
+        } catch (Exception e) {
+            Log.e("MainActivity", "parseRapfiBest", e);
+        }
     }
 
-    private boolean restore(boolean previous) {
+    private void saveAutoGame() {
+        if (recordManager == null || boardView == null) return;
+
+        recordManager.saveAutoGame(
+                boardView.getFullHistory(),
+                boardView.getCurrentIndex(),
+                showNumbers,
+                currentEngine,
+                isRenju,
+                recognized);
+    }
+
+    private void restoreAutoGame() {
+        if (recordManager == null || boardView == null) return;
+
+        JSONObject object = recordManager.getAutoGame();
+
+        if (object == null) return;
+
         try {
-            JSONObject data = records.readSession(previous);
-            if (data == null) return false;
-            GameRecord saved = RecordManager.record(data);
-            SgfIO.Game next = RecordManager.decode(saved);
-            if (previous && canSave()) {
-                persist();
-                records.keepPrevious();
+            List<int[]> history = GameRecord.deserialize(
+                    object.optString("movesData", ""));
+
+            currentEngine = object.optInt(
+                    "engine", EngineManager.ENGINE_KATAGO);
+
+            if (currentEngine != EngineManager.ENGINE_KATAGO
+                    && currentEngine != EngineManager.ENGINE_RAPFI) {
+                currentEngine = EngineManager.ENGINE_KATAGO;
             }
-            numbers = data.optBoolean("showNumbers",false);
-            showForbidden = data.optBoolean("showForbidden",true);
-            studyNumber++;
-            recordId = saved.id;
-            displayPosition(next,saved.index,saved.report,data.optString("undoPruning",null));
-            // The validated strings are the exact history and annotations just loaded.
-            // Keep them until the corresponding edit invalidates the cached snapshot.
-            serialized=saved.movesData;
-            extras=saved.extras;
-            if (!previous) records.resumed(saved,numbers,showForbidden,undoPruning);
-            persist();
-            return true;
-        } catch (Exception error) {
-            if (!previous) records.protectDamagedSession();
-            tip("存档无法读取，已保留原始内容");
-            return false;
+
+            isRenju = object.optBoolean("renju", false);
+            showNumbers = object.optBoolean("showNumbers", false);
+            recognized = object.optBoolean("recognized", false);
+
+            boardView.setShowNumbers(showNumbers);
+            boardView.loadHistory(history);
+
+            int savedIndex = object.optInt("currentIndex", -1);
+            boardView.setCurrentIndex(savedIndex);
+
+            btnShowNumbers.setText(showNumbers ? "编号:开" : "编号:关");
+
+        } catch (Exception e) {
+            Log.e("MainActivity", "restoreAutoGame", e);
         }
     }
 
-    GameRecord snapshot(String title) {
-        GameRecord record = new GameRecord();
-        record.name = title;
-        record.id = recordId;
-        if (serialized == null) serialized = GameRecord.serialize(game.moves);
-        record.movesData = serialized;
-        record.index = board.getCurrentIndex();
-        record.moveCount = game.moves.size() - game.setup;
-        record.setup = game.setup;
-        record.firstBlack = game.firstBlack;
-        record.renju = renju;
-        if (extras == null && game.needsExtras()) extras = RecordManager.extras(game);
-        record.extras = extras;
-        record.report = analysis.saveReports();
-        return record;
+    private void showSaveDialog() {
+        /*
+         * 二次拦截（防御）：即使从其它入口调到保存对话框，
+         * 只要当前是识别谱也一律拒绝保存。
+         */
+        if (recognized) {
+            Toast.makeText(
+                    this,
+                    "拍照识谱的棋谱禁止保存",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final EditText input = new EditText(this);
+
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setHint("请输入棋谱名称");
+
+        new UiDialog.Builder(this)
+                .title("保存棋谱")
+                .input(UiTheme.dialogInput(this, input))
+                .positive("保存", new UiDialog.OnActionClick() {
+                    @Override
+                    public void onClick() {
+
+                        String name =
+                                input.getText().toString().trim();
+
+                        if (name.isEmpty()) {
+                            name = "未命名棋谱";
+                        }
+
+                        GameRecord record = new GameRecord(
+                                name,
+                                boardView.getFullHistory());
+
+                        recordManager.save(record);
+
+                        Toast.makeText(
+                                MainActivity.this,
+                                "已保存: " + name,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .negative("取消", null)
+                .show();
     }
 
-    void openRecent(GameShelf.Item item) {
-        if (!canSave()) documents.load(item,false);
-    }
-    void libraryChanged() { inspector.refreshRecent(); }
-    boolean libraryBusy() { return documents.busy(); }
-    long studyNumber() { return studyNumber; }
-    String studyTitle() { return game.name; }
-    void savedIfCurrent(GameRecord record,long study,String title) {
-        // A write can finish after a new game or a shared document has opened.
-        if (study!=studyNumber) return;
-        if (android.text.TextUtils.equals(game.name,title)) saved(record);
-        else { recordId=record.id; persist(); }
+    private void showRecordsDialog() {
+        final List<GameRecord> list = recordManager.getAll();
+
+        if (list.isEmpty()) {
+            Toast.makeText(
+                    this, "暂无保存的棋谱", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String[] items = new String[list.size()];
+        String[] subs = new String[list.size()];
+
+        for (int i = 0; i < list.size(); i++) {
+            GameRecord record = list.get(i);
+
+            items[i] = record.name;
+            subs[i] = record.getDateString()
+                    + "  ·  " + record.moveCount + "手";
+        }
+
+        new UiDialog.Builder(this)
+                .title("我的棋谱")
+                .items(
+                        items,
+                        subs,
+                        new UiDialog.OnItemClick() {
+                            @Override
+                            public void onClick(int index) {
+                                showRecordOptions(list.get(index));
+                            }
+                        })
+                .negative("关闭", null)
+                .show();
     }
 
-    boolean linked() { return recordId != null; }
-    void saved(GameRecord record) { recordId = record.id; game.name = record.name; refresh(); persist(); }
-    void detached(String id) { if (id.equals(recordId)) { recordId = null; persist(); } }
-    void renameIfOpen(GameRecord record) { if (record.id.equals(recordId)) saved(record); }
-    boolean canSave() { return board.hasHistory() || game.needsExtras() || !android.text.TextUtils.isEmpty(game.name); }
-    boolean isRenju() { return renju; }
+    private void showRecordOptions(final GameRecord record) {
+        new UiDialog.Builder(this)
+                .title(record.name)
+                .items(
+                        new String[]{"打开", "导出", "删除"},
+                        new UiDialog.OnItemClick() {
+                            @Override
+                            public void onClick(int index) {
 
-    private void persist() {
-        records.saveSession(snapshot(game.name),board.getCurrentIndex(),numbers,showForbidden,undoPruning);
+                                if (index == 0) {
+                                    try {
+                                        List<int[]> history =
+                                                GameRecord.deserialize(
+                                                        record.movesData);
+
+                                        stopCurrentAnalysis();
+                                        boardView.loadHistory(history);
+                                        recognized = false;
+                                        saveAutoGame();
+
+                                        tvStatus.setText(
+                                                "已加载: " + record.name);
+
+                                    } catch (Exception e) {
+                                        Toast.makeText(
+                                                MainActivity.this,
+                                                "棋谱加载失败",
+                                                Toast.LENGTH_SHORT).show();
+                                    }
+                                } else if (index == 1) {
+                                    exportRecord(record);
+                                } else {
+                                    recordManager.delete(record.id);
+
+                                    Toast.makeText(
+                                            MainActivity.this,
+                                            "已删除",
+                                            Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                        })
+                .dangerIndex(2)
+                .negative("取消", null)
+                .show();
     }
 
-    void tip(String text) {
-        if (message != null) message.cancel();
-        message = Toast.makeText(this,text,Toast.LENGTH_SHORT);
-        message.show();
+    private void exportRecord(GameRecord record) {
+        List<int[]> moves;
+
+        try {
+            moves = GameRecord.deserialize(record.movesData);
+        } catch (Exception e) {
+            Toast.makeText(
+                    MainActivity.this,
+                    "棋谱数据解析失败",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        /*
+         * 导出为标准 SGF（FF[4], CA[UTF-8]）。
+         * 规则沿用当前棋盘的禁手设置。
+         */
+        String sgf = SgfIO.generate(
+                moves,
+                record.name,
+                null,
+                null,
+                record.getDateString(),
+                isRenju);
+
+        /*
+         * 改为“导出到文件”：
+         * 走系统文件选择器（SAF），让用户选保存位置与文件名，
+         * 回调 onActivityResult 里再真正写盘。
+         */
+        pendingExportSgf = sgf;
+        pendingExportName = record.name + ".sgf";
+
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType(SGF_MIME);
+        create.putExtra(Intent.EXTRA_TITLE, pendingExportName);
+
+        try {
+            startActivityForResult(create, REQ_EXPORT_SGF);
+        } catch (Exception e) {
+            /*
+             * 个别设备没有文件选择器时，退回分享文本，保证功能可用。
+             */
+            shareSgfText(pendingExportName, sgf);
+        }
     }
 
-    @Override protected void onActivityResult(int code, int result, Intent data) {
-        super.onActivityResult(code,result,data);
-        documents.result(code,result,data);
+    /*
+     * 退回方案：系统无法提供文件选择器时，用分享方式给出 SGF 文本。
+     */
+    private void shareSgfText(String name, String sgf) {
+        Intent share = new Intent(Intent.ACTION_SEND);
+
+        share.setType(SGF_MIME);
+        share.putExtra(Intent.EXTRA_SUBJECT, name);
+        share.putExtra(Intent.EXTRA_TEXT, sgf);
+
+        startActivity(Intent.createChooser(share, "导出棋谱 (SGF)"));
     }
-    @Override protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        state.putBoolean("analyzing",analysis.active());
-        state.putBoolean("reviewing",analysis.reviewing());
-        state.putBoolean("reportVisible",inspector.showingReview() ||
-                (reviewDialog != null && reviewDialog.isShowing()));
-        documents.saveState(state);
+
+    /*
+     * 导入入口：让用户选择「从文件导入」还是「粘贴文本导入」。
+     * 原粘贴框能力保留，新增文件选择能力。
+     */
+    private void showImportMenu() {
+        new UiDialog.Builder(this)
+                .title("导入棋谱")
+                .items(
+                        new String[]{
+                                "从文件导入 (.sgf)",
+                                "粘贴文本导入"
+                        },
+                        new UiDialog.OnItemClick() {
+                            @Override
+                            public void onClick(int index) {
+
+                                if (index == 0) {
+                                    pickSgfFile();
+                                } else {
+                                    showImportDialog();
+                                }
+                            }
+                        })
+                .negative("取消", null)
+                .show();
     }
-    // A secondary window may remain STARTED while the handset goes to sleep.
-    // Release the child before the OS suspends our UID, without taking a wake lock.
-    private final BroadcastReceiver screenState=new BroadcastReceiver() {
-        @Override public void onReceive(Context context,Intent event) {
-            if (Intent.ACTION_SCREEN_OFF.equals(event.getAction())) {
-                history.cancelTracking();
-                analysis.background();
-                persist();
-            } else if (Intent.ACTION_SCREEN_ON.equals(event.getAction())) {
-                startIfInteractive();
+
+    /*
+     * 打开系统文件选择器，读取 .sgf。
+     * 结果在 onActivityResult(REQ_IMPORT_SGF) 中处理。
+     */
+    private void pickSgfFile() {
+        Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+
+        open.addCategory(Intent.CATEGORY_OPENABLE);
+        open.setType("*/*");
+
+        /*
+         * SAF 过滤：优先只显示棋谱类型，
+         * 部分机型对自定义 MIME 过滤不生效，故仍允许通配类型兜底。
+         */
+        open.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{SGF_MIME, "text/plain", "application/octet-stream"});
+
+        try {
+            startActivityForResult(open, REQ_IMPORT_SGF);
+        } catch (Exception e) {
+            Toast.makeText(
+                    MainActivity.this,
+                    "无法打开文件选择器",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /*
+     * 从 Uri 读入全部字节并按 UTF-8 解析为字符串。
+     */
+    private String readTextFromUri(Uri uri) throws Exception {
+        InputStream in = getContentResolver().openInputStream(uri);
+
+        if (in == null) {
+            throw new IllegalStateException("无法打开输入流");
+        }
+
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int len;
+
+        try {
+            while ((len = in.read(buf)) != -1) {
+                bos.write(buf, 0, len);
+            }
+        } finally {
+            in.close();
+        }
+
+        return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    /*
+     * 向 Uri 写出文本（覆盖）。
+     */
+    private void writeTextToUri(Uri uri, String text) throws Exception {
+        OutputStream out = getContentResolver().openOutputStream(uri, "wt");
+
+        if (out == null) {
+            throw new IllegalStateException("无法打开输出流");
+        }
+
+        try {
+            out.write(text.getBytes("UTF-8"));
+            out.flush();
+        } finally {
+            out.close();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        /*
+         * 图片识谱的结果不走文件 URI，必须在下面「data.getData() == null 直接返回」
+         * 的过滤之前先截走，否则永远收不到。
+         */
+        if (requestCode == REQ_RECOGNIZE) {
+            if (resultCode == RESULT_OK && data != null) {
+                applyRecognizedMoves(data);
+            } else {
+                tvStatus.setText("已取消图片识谱");
+            }
+            return;
+        }
+
+        if (resultCode != RESULT_OK || data == null) {
+            return;
+        }
+
+        Uri uri = data.getData();
+
+        if (uri == null) {
+            return;
+        }
+
+        if (requestCode == REQ_EXPORT_SGF) {
+            /*
+             * 用户选定了导出目标，把缓存的 SGF 写盘。
+             */
+            if (pendingExportSgf == null) {
+                return;
+            }
+
+            try {
+                writeTextToUri(uri, pendingExportSgf);
+
+                Toast.makeText(
+                        MainActivity.this,
+                        "已导出: " + pendingExportName,
+                        Toast.LENGTH_SHORT).show();
+
+                tvStatus.setText("已导出 SGF 文件");
+            } catch (Exception e) {
+                Toast.makeText(
+                        MainActivity.this,
+                        "导出失败: " + e.getMessage(),
+                        Toast.LENGTH_SHORT).show();
+            } finally {
+                pendingExportSgf = null;
+                pendingExportName = null;
+            }
+
+        } else if (requestCode == REQ_IMPORT_SGF) {
+            /*
+             * 用户选定了源文件，读取并导入。
+             */
+            String text;
+
+            try {
+                text = readTextFromUri(uri);
+            } catch (Exception e) {
+                Toast.makeText(
+                        MainActivity.this,
+                        "读取文件失败: " + e.getMessage(),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            applyImportedSgf(text);
+        }
+    }
+
+    /*
+     * 导入收口：文本 -> 解析 -> 载入棋盘。
+     * 文件导入与粘贴导入共用。
+     */
+    private void applyImportedSgf(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            Toast.makeText(
+                    MainActivity.this,
+                    "内容为空",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        List<int[]> history;
+
+        /*
+         * 只接受标准 SGF（FF[4]）。
+         * 不支持旧版纯文本自制格式。
+         */
+        try {
+            history = SgfIO.parse(text);
+        } catch (Exception e) {
+            history = null;
+        }
+
+        if (history == null || history.isEmpty()) {
+            Toast.makeText(
+                    MainActivity.this,
+                    "导入失败：无法识别棋谱格式",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        stopCurrentAnalysis();
+        boardView.loadHistory(history);
+        recognized = false;
+        saveAutoGame();
+        tvStatus.setText(
+                "导入成功 (" + history.size() + "手)");
+    }
+
+    /*
+     * 图片识谱收口：四元组 move 串（col,row,color,number）-> 棋盘。
+     *
+     * 第 4 位 number 是该子的手序号（0 = 不带手序号）。
+     * 该值由 RecognizeActivity 原样带回，这里只做搬运，不在这里推算。
+     */
+    private void applyRecognizedMoves(Intent data) {
+        String raw = data.getStringExtra(RecognizeActivity.EXTRA_MOVES);
+        String summary = data.getStringExtra(RecognizeActivity.EXTRA_SUMMARY);
+        if (raw == null) {
+            Toast.makeText(
+                    MainActivity.this,
+                    "没有可导入的识别结果",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        /* Empty is intentional when the user deleted every preview stone. */
+        if (raw.trim().isEmpty()) {
+            stopCurrentAnalysis();
+            boardView.clearBoard();
+            recognized = false;
+            saveAutoGame();
+            tvStatus.setText("导入成功 (0手)");
+            return;
+        }
+        List<int[]> history = new ArrayList<int[]>();
+        String[] parts = raw.split(";");
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i].trim();
+            if (p.isEmpty()) continue;
+            String[] t = p.split(",");
+            if (t.length < 3) continue;
+            try {
+                int col = Integer.parseInt(t[0].trim());
+                int row = Integer.parseInt(t[1].trim());
+                int color = Integer.parseInt(t[2].trim());
+                int number = t.length >= 4 ? Integer.parseInt(t[3].trim()) : 0;
+                history.add(new int[]{col, row, color, number});
+            } catch (NumberFormatException ignored) {
+                /* 单条坏数据跳过，不影响整体导入 */
             }
         }
-    };
+        if (history.isEmpty()) {
+            Toast.makeText(
+                    MainActivity.this,
+                    "识别结果为空",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-    private void startIfInteractive() {
-        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
-        if (power!=null && !power.isInteractive()) return;
-        analysis.start(resume);
-        resume=false;
+        /*
+         * 识谱导入成功后一律把「编号:开」打开（纯 UI 接线）：
+         * 用户随后手落的子会从 1 起自动编号（BoardView.nextManualNumber），
+         * 开着编号才看得见。
+         */
+        if (!showNumbers) {
+            showNumbers = true;
+            boardView.setShowNumbers(true);
+            btnShowNumbers.setText("编号:开");
+        }
+
+        /*
+         * 打标：本局来自拍照识谱 —— 禁止保存。
+         * 标记随自动存档持久化，旋转 / 重启后仍保持禁止保存状态。
+         */
+        recognized = true;
+
+        stopCurrentAnalysis();
+        boardView.loadHistory(history);
+        saveAutoGame();
+        tvStatus.setText(
+                "识谱导入成功 (" + history.size() + "子)"
+                        + (summary != null && summary.length() > 0
+                        ? "\n" + summary
+                        : ""));
     }
 
-    @Override protected void onStart() {
-        super.onStart();
-        IntentFilter events=new IntentFilter(Intent.ACTION_SCREEN_OFF);
-        events.addAction(Intent.ACTION_SCREEN_ON);
-        if (Build.VERSION.SDK_INT>=33) registerReceiver(screenState,events,Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(screenState,events);
-        startIfInteractive();
-    }
-    @Override public void onUserInteraction() {
-        super.onUserInteraction();
-        finishOpening();
+
+    private void showImportDialog() {
+        final EditText input = new EditText(this);
+
+        input.setInputType(
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+
+        input.setHint("请粘贴 SGF 棋谱内容（(;GM[1]FF[4]...）");
+        input.setMinLines(6);
+
+        new UiDialog.Builder(this)
+                .title("导入棋谱")
+                .input(UiTheme.dialogInput(this, input))
+                .positive("导入", new UiDialog.OnActionClick() {
+                    @Override
+                    public void onClick() {
+
+                        String text =
+                                input.getText().toString().trim();
+
+                        applyImportedSgf(text);
+                    }
+                })
+                .negative("取消", null)
+                .show();
     }
 
-    private void finishOpening() {
-        if (opening==null) return;
-        opening.finish();
-        opening=null;
+    private void updateButtons() {
+        boolean kataSelected = currentEngine == EngineManager.ENGINE_KATAGO;
+        boolean rapfiSelected = currentEngine == EngineManager.ENGINE_RAPFI;
+        btnEngineKataGo.setSelected(kataSelected);
+        btnEngineRapfi.setSelected(rapfiSelected);
+        btnEngineKataGo.setEnabled(!kataSelected);
+        btnEngineRapfi.setEnabled(!rapfiSelected);
+        btnRenju.setSelected(isRenju);
+        btnFreestyle.setSelected(!isRenju);
+        btnRenju.setEnabled(!isRenju);
+        btnFreestyle.setEnabled(isRenju);
+        btnStart.setEnabled(engineReady);
+    }
+    private static final class Candidate {
+        final int col;
+        final int row;
+        final float score;
+        final long visits;
+        final int order;
+        final String text;
+
+        Candidate(
+                int col,
+                int row,
+                float score,
+                long visits,
+                int order,
+                String text) {
+
+            this.col = col;
+            this.row = row;
+            this.score = score;
+            this.visits = visits;
+            this.order = order;
+            this.text = text;
+        }
     }
 
-    @Override protected void onPause() {
-        analysis.hold.finish(true);
-        history.cancelTracking();
-        finishOpening();
-        persist();
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        saveAutoGame();
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    protected void onPause() {
+        saveAutoGame();
         super.onPause();
     }
-    @Override protected void onStop() {
-        unregisterReceiver(screenState);
-        analysis.background();
-        super.onStop();
-    }
-    @Override protected void onDestroy() {
-        if (reviewDialog != null) reviewDialog.dismiss();
-        documents.detach();
-        analysis.destroy();
+
+    @Override
+    protected void onDestroy() {
+        saveAutoGame();
+
+        destroyed = true;
+        engineSession++;
+        analyzeSession++;
+        activeAnalysisId = -1;
+
+        if (engineManager != null) {
+            engineManager.stopEngine();
+        }
+
         super.onDestroy();
     }
 }

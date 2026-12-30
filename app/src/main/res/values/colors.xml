@@ -1,31 +1,6 @@
 <resources>
-    <color name="canvas">#F7F7F4</color>
-    <color name="surface">#FFFFFF</color>
-    <color name="ink">#191D1C</color>
-    <color name="muted">#555D5B</color>
-    <color name="accent">#08634F</color>
-    <color name="soft">#DCEDE6</color>
-    <color name="danger">#B53336</color>
-    <color name="line">#DEE3DF</color>
-    <color name="track">#E9EAE6</color>
-    <color name="inactive">#868E8A</color>
-    <color name="stone">#1D2222</color>
-    <color name="stoneEdge">#60818582</color>
-    <color name="onAction">#FFFFFF</color>
-    <color name="stop">#26463F</color>
-    <color name="ready">#187A57</color>
-    <color name="woodLight">#F6E1BC</color>
-    <color name="woodInk">#654A32</color>
-    <color name="glassTop">#E8FFFFFF</color>
-    <color name="glass">#B2FBFCF9</color>
-    <color name="rim">#13163427</color>
-    <color name="rail">#CAD0CC</color>
-    <color name="ctaStart">#27312F</color>
-    <color name="ctaEnd">#141B19</color>
-    <color name="highlight">#1F175A47</color>
-    <color name="lightEdge">#FAFFFFFF</color>
-    <color name="shadeEdge">#200E2D22</color>
-    <color name="glassShadow">#25132C21</color>
-    <color name="glassPress">#BDCDE2DA</color>
-    <color name="glassHigh">#C8FFFFFF</color>
+<color name="canvas">#F3F5F2</color><color name="surface">#FFFFFF</color>
+<color name="ink">#182D29</color><color name="muted">#71817B</color>
+<color name="accent">#245C4D</color><color name="soft">#E8EFE9</color>
+<color name="danger">#C0453A</color><color name="line">#DEE6DF</color>
 </resources>

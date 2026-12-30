@@ -5,54 +5,29 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="${appLabel}"
+        android:label="Gomoku"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="false"
-        android:enableOnBackInvokedCallback="true">
+        android:usesCleartextTraffic="true">
 
         <activity
-            android:name="com.gomoku.MainActivity"
-            android:theme="@style/LaunchTheme"
-            android:launchMode="singleTop"
+            android:name=".MainActivity"
             android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:mimeType="application/x-go-sgf" />
-                <data android:mimeType="application/x-sgf" />
-                <data android:mimeType="application/sgf" />
-            </intent-filter>
-            <intent-filter android:label="用截图摆棋">
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/png" />
-                <data android:mimeType="image/jpeg" />
-                <data android:mimeType="image/webp" />
-            </intent-filter>
-            <intent-filter android:label="用弈研导入棋谱">
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-                <data android:mimeType="application/x-go-sgf" />
-                <data android:mimeType="application/x-sgf" />
-                <data android:mimeType="application/sgf" />
-            </intent-filter>
+
         </activity>
 
         <activity
-            android:name="com.gomoku.AboutActivity"
+            android:name=".AboutActivity"
             android:label="关于"
             android:exported="false" />
         <activity
-            android:name="com.gomoku.SetupActivity"
-            android:label="摆棋"
+            android:name=".RecognizeActivity"
+            android:label="图片识谱"
             android:exported="false" />
 
     </application>
