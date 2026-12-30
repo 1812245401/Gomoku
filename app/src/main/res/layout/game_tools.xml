@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/gameTools" android:layout_width="match_parent" android:layout_height="48dp"
+    android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="5dp" android:paddingEnd="0dp">
+    <View android:id="@+id/turnStone" android:layout_width="18dp" android:layout_height="18dp"
+        android:background="@drawable/bg_stone_black" android:importantForAccessibility="no"/>
+    <TextView style="@style/Label.Turn" android:id="@+id/tvTurnStatus" android:layout_height="48dp"
+        android:gravity="center_vertical" android:layout_weight="1" android:layout_width="0dp"
+        android:layout_marginStart="7dp" android:layout_marginEnd="6dp" android:text="@string/black_turn" android:maxLines="1" android:ellipsize="end"/>
+    <Button style="@style/Control.Tool" android:id="@+id/btnPass" android:text="@string/pass"/>
+    <Button style="@style/Control.Tool" android:layout_width="48dp" android:id="@+id/btnShowNumbers" android:text="@string/numbers" android:layout_marginEnd="6dp"/>
+    <com.gomoku.StudySegment style="@style/Segment" android:id="@+id/rules" android:layout_width="150dp"
+        android:layout_height="48dp" android:padding="0dp" android:paddingStart="3dp" android:paddingEnd="3dp"
+        android:background="@drawable/bg_rule_track" android:contentDescription="@string/rule">
+        <Button style="@style/Control.Equal" android:id="@+id/btnFreestyle" android:text="@string/freestyle"/>
+        <Button style="@style/Control.Equal" android:id="@+id/btnRenju" android:text="@string/renju"/>
+    </com.gomoku.StudySegment>
+</LinearLayout>

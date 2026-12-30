@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="horizontal">
+    <TextView style="@style/Label" android:id="@+id/setupBlackCount" android:gravity="center_vertical"
+        android:drawableStart="@drawable/bg_stone_black" android:drawablePadding="6dp"
+        android:maxLines="1" android:layout_marginStart="3dp" android:fontFeatureSettings="tnum"/>
+    <TextView style="@style/Label" android:id="@+id/setupWhiteCount" android:gravity="center_vertical"
+        android:drawableStart="@drawable/bg_stone_white" android:drawablePadding="6dp"
+        android:maxLines="1" android:layout_marginStart="16dp" android:fontFeatureSettings="tnum"/>
+    <Space android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp"/>
+    <com.gomoku.StudySegment style="@style/Segment" android:layout_width="148dp" android:layout_height="48dp">
+        <Button style="@style/Control.Equal" android:id="@+id/chooseBlack" android:text="@string/to_black"
+            android:contentDescription="@string/black_first"/>
+        <Button style="@style/Control.Equal" android:id="@+id/chooseWhite" android:text="@string/to_white"
+            android:contentDescription="@string/white_first"/>
+    </com.gomoku.StudySegment>
+</LinearLayout>

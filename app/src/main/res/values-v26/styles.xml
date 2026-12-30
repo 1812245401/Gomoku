@@ -1,0 +1,46 @@
+<resources>
+    <style name="Control.Icon" parent="BaseControlIcon">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">14sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+    <style name="Control.Header" parent="BaseControlHeader">
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+    </style>
+    <style name="Control.Action" parent="BaseControlAction">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">12sp</item>
+        <item name="android:autoSizeMaxTextSize">17sp</item>
+    </style>
+    <style name="Label.Small" parent="BaseLabelSmall">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+    </style>
+    <style name="Label.Metric" parent="BaseLabelMetric">
+        <item name="android:autoSizeMinTextSize">12sp</item>
+        <item name="android:autoSizeMaxTextSize">25sp</item>
+    </style>
+    <style name="Label.Move" parent="Label">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">14sp</item>
+        <item name="android:autoSizeMaxTextSize">21sp</item>
+    </style>
+    <style name="Label.Turn" parent="Label">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">16sp</item>
+    </style>
+    <style name="Control.Jump" parent="Control.Icon">
+        <item name="android:textSize">13sp</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+    </style>
+    <style name="Label.Title" parent="Label">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">12sp</item>
+        <item name="android:autoSizeMaxTextSize">29sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+</resources>

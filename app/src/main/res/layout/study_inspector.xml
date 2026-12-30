@@ -1,0 +1,65 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <LinearLayout android:id="@+id/section" android:layout_width="match_parent" android:layout_height="54dp"
+        android:paddingStart="16dp" android:paddingEnd="8dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView style="@style/Label" android:id="@+id/sectionTitle" android:textSize="18sp" android:textStyle="bold"
+            android:maxLines="1" android:ellipsize="end" android:layout_width="wrap_content"/>
+        <TextView style="@style/Label.Secondary" android:id="@+id/recordInfo" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_marginStart="10dp" android:maxLines="1" android:ellipsize="end"/>
+        <Button style="@style/Control" android:id="@+id/branch" android:background="@drawable/bg_menu"
+            android:textColor="@color/accent" android:minWidth="56dp" android:text="@string/branch"/>
+        <Button style="@style/Control" android:id="@+id/comment" android:background="@drawable/bg_menu"
+            android:textColor="@color/accent" android:minWidth="56dp" android:text="@string/annotate" android:contentDescription="@string/annotation_help"/>
+        <Button style="@style/Control" android:id="@+id/leaveReview" android:background="@drawable/bg_menu"
+            android:textColor="@color/accent" android:minWidth="62dp" android:paddingStart="10dp" android:paddingEnd="10dp"
+            android:text="@string/close" android:contentDescription="@string/return_position"/>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <FrameLayout android:id="@+id/emptyBoard" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:visibility="gone">
+            <com.gomoku.OpeningPair android:id="@+id/openingArt" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:importantForAccessibility="no"/>
+            <ScrollView android:id="@+id/recentGames" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:visibility="gone" android:saveEnabled="false" android:overScrollMode="ifContentScrolls">
+                <LinearLayout android:id="@+id/recentRows" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="vertical"/>
+            </ScrollView>
+        </FrameLayout>
+        <LinearLayout android:id="@+id/recordPage" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="vertical" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingBottom="10dp">
+            <ScrollView android:id="@+id/stoneList" android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:visibility="gone" android:saveEnabled="false">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="6dp">
+                    <TextView style="@style/Label" android:text="@string/black_stone" android:gravity="center_vertical"
+                        android:drawablePadding="8dp" android:drawableStart="@drawable/bg_stone_black"/>
+                    <TextView style="@style/Label.Stones" android:id="@+id/setupBlackPoints"/>
+                    <TextView style="@style/Label" android:text="@string/white_stone" android:gravity="center_vertical"
+                        android:drawablePadding="8dp" android:drawableStart="@drawable/bg_stone_white"/>
+                    <TextView style="@style/Label.Stones" android:id="@+id/setupWhitePoints"/>
+                </LinearLayout>
+            </ScrollView>
+            <com.gomoku.VariationTree android:id="@+id/branchTree" android:layout_width="match_parent"
+                android:layout_height="0dp" android:layout_weight="1" android:visibility="gone"/>
+            <GridView android:id="@+id/ledger" android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:numColumns="4" android:horizontalSpacing="4dp" android:verticalSpacing="3dp"
+                android:listSelector="@android:color/transparent" android:stretchMode="columnWidth"/>
+
+            <TextView style="@style/Label.Secondary" android:id="@+id/annotation" android:layout_width="match_parent"
+                android:maxLines="3" android:minHeight="48dp" android:ellipsize="end" android:gravity="center_vertical"
+                android:padding="8dp" android:layout_marginTop="8dp" android:background="@drawable/bg_input"
+                android:visibility="gone"/>
+        </LinearLayout>
+        <ScrollView android:id="@+id/choicesScroll" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:visibility="gone" android:paddingTop="6dp" android:clipToPadding="false">
+            <LinearLayout android:id="@+id/choiceRows" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingBottom="6dp"/>
+        </ScrollView>
+        <TextView style="@style/Label.Secondary" android:id="@+id/calculating"
+            android:layout_width="match_parent" android:layout_height="96dp" android:gravity="center"
+            android:text="@string/calculating" android:visibility="gone"/>
+        <ScrollView android:id="@+id/reportPage" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:visibility="gone">
+            <include layout="@layout/review_report"/>
+        </ScrollView>
+    </FrameLayout>
+</merge>

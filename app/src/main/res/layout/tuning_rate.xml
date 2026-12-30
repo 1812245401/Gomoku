@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:importantForAccessibility="yes" android:minHeight="38dp">
+    <TextView style="@style/Label" android:id="@+id/rateMode"
+        android:minEms="3" android:layout_marginEnd="10dp"/>
+    <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:id="@+id/rateBar"
+        android:importantForAccessibility="no" android:max="1000"
+        android:layout_width="0dp" android:layout_weight="1" android:layout_height="7dp"
+        android:progressDrawable="@drawable/bg_rate"/>
+    <TextView style="@style/Label" android:id="@+id/rateValue"
+        android:minEms="3" android:layout_marginStart="10dp" android:gravity="end"
+        android:textSize="18sp" android:fontFeatureSettings="tnum"/>
+</LinearLayout>

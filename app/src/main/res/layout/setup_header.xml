@@ -1,0 +1,20 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="@dimen/setupTop"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <Button style="@style/Control.Icon" android:id="@+id/back" android:text="@string/cancel" android:textColor="@color/accent"/>
+        <TextView style="@style/Label" android:layout_width="0dp" android:layout_weight="1"
+            android:text="@string/setup" android:textStyle="bold" android:gravity="center" android:textSize="20sp"/>
+        <Button style="@style/Control.Icon" android:id="@+id/undoSetup" android:text="@string/undo"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="54dp"
+        android:background="@drawable/bg_toolbar" android:padding="3dp" android:orientation="horizontal">
+        <Button style="@style/Control.Equal" android:id="@+id/btn_recog_pick" android:text="@string/screenshot"
+            android:textColor="@color/accent" android:background="@drawable/bg_menu"/>
+        <Button style="@style/Control.Equal" android:id="@+id/adjust" android:text="@string/adjust_grid"
+            android:background="@drawable/bg_menu"/>
+        <Button style="@style/Control.Equal" android:id="@+id/compare" android:text="@string/compare"
+            android:background="@drawable/bg_menu"/>
+    </LinearLayout>
+    <TextView style="@style/Label.Secondary" android:id="@+id/recog_status" android:gravity="center_vertical"
+        android:layout_width="match_parent" android:minHeight="48dp" android:padding="6dp" android:textSize="13sp"/>
+</merge>

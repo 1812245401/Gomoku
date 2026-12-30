@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:paddingStart="18dp" android:paddingEnd="18dp"
+    android:paddingTop="6dp" android:paddingBottom="8dp"
+    android:orientation="vertical" android:gravity="center_horizontal">
+    <TextView style="@style/Label.Secondary" android:text="@string/tuned_summary"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:id="@+id/tuneRates" android:orientation="vertical"
+        android:layout_marginTop="10dp" android:layout_marginBottom="8dp"/>
+    <TextView style="@style/Label" android:id="@+id/tuneProfile"
+        android:textColor="@color/muted" android:layout_marginTop="5dp" android:textSize="13sp"/>
+    <Button style="@style/Control" android:id="@+id/tuneToggle" android:layout_marginTop="8dp"
+        android:layout_width="match_parent" android:textSize="14sp" android:textColor="@color/muted"
+        android:background="@drawable/bg_menu"/>
+    <TextView style="@style/Label.Secondary" android:id="@+id/tuneDetails"
+        android:visibility="gone" android:lineSpacingExtra="5dp" android:layout_marginBottom="8dp"
+        android:fontFeatureSettings="tnum"/>
+</LinearLayout>

@@ -1,0 +1,2 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/bg_segment" android:insetTop="4dp" android:insetBottom="4dp"/>

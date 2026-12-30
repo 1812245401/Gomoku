@@ -1,0 +1,17 @@
+本地模型
+
+本版只使用智子 b24。上游文件为 KataGomo 的 katagomo_b24c256h8tflrs.onnx。适用范围为 15 路五子棋。
+
+来源
+https://github.com/hzyhhzy/KataGomo/releases/tag/gomoku20261004
+
+适配方式
+对部分矩阵乘法做动态 8 位量化，使用面向 ARM64 的注意力算子。得分率和候选排序可能与原始浮点模型有差异。
+
+模型来源文件 SHA-256
+92ec1e7cf101e41c128ec8b0093f6eec893ee5fa757730edeb619e5334c8147c
+
+移动模型 SHA-256
+0654cddd8361315d524fd6e706cd0e7014ed4e2c22587d645229464afdcb45e0
+
+模型由 hzyhhzy 发布。经弈研项目维护者确认，作者已同意开源分发量化权重。权重版权归原作者所有，应用的 MIT 许可不替代模型及各依赖的授权。

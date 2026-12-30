@@ -1,0 +1,13 @@
+<com.gomoku.StudyDock xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/actions" android:layout_width="match_parent" android:layout_height="70dp"
+    android:gravity="center_vertical" android:orientation="horizontal"
+    android:paddingStart="12dp" android:paddingEnd="8dp">
+    <Button style="@style/Control.Dock" android:id="@+id/btnLibrary" android:drawableTop="@drawable/ic_collection"
+        android:text="@string/library" android:contentDescription="@string/my_library"/>
+    <Button style="@style/Control.Dock" android:id="@+id/btnScan" android:drawableTop="@drawable/ic_position"
+        android:text="@string/setup" android:contentDescription="@string/setup_help"/>
+    <Button style="@style/Control.Dock" android:id="@+id/btnReview" android:drawableTop="@drawable/ic_replay"
+        android:text="@string/review" android:contentDescription="@string/full_review"/>
+    <Button style="@style/Control.Primary" android:id="@+id/btnStartAnalyze" android:text="@string/analyze"/>
+    <Button style="@style/Control.Primary" android:id="@+id/runReview" android:visibility="gone" android:text="@string/run_review"/>
+</com.gomoku.StudyDock>

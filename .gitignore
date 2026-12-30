@@ -13,3 +13,15 @@
 *.ap_
 *.keystore
 *.jks
+
+# Native adaptation utilities
+__pycache__/
+*.pyc
+
+# Private signing material
+*.p12
+*.dpapi
+*.pem
+*.key
+*.pk8
+keystore.properties

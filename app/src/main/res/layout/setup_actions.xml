@@ -1,0 +1,18 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <com.gomoku.StudySegment style="@style/Segment"
+        android:layout_marginTop="@dimen/setupGap">
+        <Button style="@style/Control.Equal" android:id="@+id/btn_preview_place" android:text="@string/black_stone"/>
+        <Button style="@style/Control.Equal" android:id="@+id/btn_preview_color" android:text="@string/white_stone"/>
+        <Button style="@style/Control.Equal" android:id="@+id/btn_preview_delete" android:text="@string/eraser"/>
+    </com.gomoku.StudySegment>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="@dimen/setupControls" android:orientation="horizontal"
+        android:paddingStart="5dp" android:paddingEnd="0dp" android:gravity="center_vertical">
+        <TextView style="@style/Label.Turn" android:layout_width="0dp" android:layout_weight="1" android:maxLines="2"
+            android:textSize="14sp" android:id="@+id/stoneSummary"/>
+        <Button style="@style/Control.Tool" android:id="@+id/resetSetup" android:text="@string/reset"/>
+        <Button style="@style/Control.Tool" android:id="@+id/invert" android:text="@string/invert" android:contentDescription="@string/invert_help"/>
+        <Button style="@style/Control.Tool" android:layout_width="76dp" android:id="@+id/firstPlayer"
+            android:textColor="@color/accent" android:text="@string/black_first"/>
+    </LinearLayout>
+    <Button style="@style/Control.Action" android:id="@+id/btn_recog_import" android:text="@string/use_position"/>
+</merge>

@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="90dp"
+    android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_dialog_item"
+    android:paddingStart="16dp" android:paddingEnd="6dp" android:paddingTop="10dp" android:paddingBottom="10dp">
+    <com.gomoku.SnapshotView android:id="@+id/mini" android:layout_width="64dp" android:layout_height="64dp"
+        android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginStart="12dp">
+        <TextView style="@style/Label" android:id="@+id/title" android:textSize="16sp"
+            android:layout_width="match_parent" android:maxLines="1" android:ellipsize="end"/>
+        <TextView style="@style/Label.Secondary" android:id="@+id/details" android:textSize="12sp"
+            android:layout_marginTop="5dp" android:layout_width="match_parent" android:maxLines="2"/>
+        <TextView style="@style/Label.Secondary" android:id="@+id/date" android:textSize="12sp"
+            android:layout_marginTop="3dp" android:layout_width="match_parent" android:maxLines="1"
+            android:ellipsize="end" android:fontFeatureSettings="tnum"/>
+    </LinearLayout>
+    <Button style="@style/Control.Icon" android:id="@+id/recordMenu" android:focusable="false"
+        android:textSize="15sp" android:textColor="@color/accent" android:text="@string/more"/>
+</LinearLayout>

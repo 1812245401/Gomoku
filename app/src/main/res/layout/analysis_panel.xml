@@ -1,0 +1,72 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:gravity="bottom"
+    android:paddingStart="4dp" android:paddingEnd="4dp">
+    <FrameLayout android:id="@+id/metrics" android:visibility="gone" android:layout_width="match_parent"
+        android:layout_height="70dp" android:paddingStart="5dp" android:paddingEnd="5dp">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical">
+        <LinearLayout style="@style/Metric">
+            <TextView style="@style/Label.Small" android:id="@+id/pointLabel" android:text="@string/recommend"/>
+            <TextView style="@style/Label.Metric" android:id="@+id/bestPoint" android:textColor="@color/accent" android:text="@string/placeholder"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Metric" android:layout_weight="1.25">
+            <TextView style="@style/Label.Small" android:id="@+id/scoreLabel" android:text="@string/black_score"/>
+            <TextView style="@style/Label.Metric" android:id="@+id/score" android:text="@string/placeholder"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Metric">
+            <TextView style="@style/Label.Small" android:id="@+id/sampleLabel" android:text="@string/visits"/>
+            <TextView style="@style/Label.Metric" android:id="@+id/visits" android:text="@string/placeholder"/>
+        </LinearLayout>
+        <Button style="@style/Control.Tool" android:id="@+id/btnLine" android:background="@drawable/bg_menu" android:textColor="@color/accent"
+            android:text="@string/variation" android:contentDescription="@string/variation_help"/>
+      </LinearLayout>
+      <com.gomoku.ScoreBalance android:id="@+id/scoreBalance" android:layout_width="match_parent"
+          android:layout_height="5dp" android:layout_gravity="bottom" android:layout_marginBottom="9dp"/>
+    </FrameLayout>
+    <com.gomoku.ContinuationBar android:id="@+id/continuations" android:visibility="gone"
+        android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal"
+        android:gravity="center_vertical" android:background="@drawable/bg_board_card"
+        android:paddingStart="15dp" android:paddingEnd="4dp">
+        <Button style="@style/Control.Tool" android:id="@+id/showTree" android:text="@string/variation_tree"
+            android:layout_width="wrap_content" android:minWidth="60dp" android:layout_marginEnd="6dp"
+            android:textColor="@color/accent" android:background="@drawable/bg_menu"/>
+        <HorizontalScrollView android:id="@+id/replyScroll" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="48dp" android:scrollbars="none" android:overScrollMode="ifContentScrolls">
+            <LinearLayout android:id="@+id/replies" android:layout_width="wrap_content" android:layout_height="48dp"
+                android:orientation="horizontal"/>
+        </HorizontalScrollView>
+    </com.gomoku.ContinuationBar>
+    <com.gomoku.PositionSummary android:id="@+id/positionSummary" android:visibility="gone" android:layout_width="match_parent" android:layout_height="66dp"
+        android:background="@drawable/bg_board_card" android:gravity="center_vertical"
+        android:orientation="horizontal" android:paddingStart="14dp" android:paddingEnd="13dp"
+        android:focusable="true" android:clickable="true">
+        <ImageView android:id="@+id/summaryIcon" android:layout_width="24dp" android:layout_height="24dp"
+            android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginStart="10dp" android:layout_marginEnd="4dp">
+            <TextView style="@style/Label" android:id="@+id/summaryTitle" android:textSize="15sp"
+                android:maxLines="1" android:ellipsize="end"/>
+            <TextView style="@style/Label.Secondary" android:id="@+id/summaryDetail" android:textSize="12sp"
+                android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end"/>
+        </LinearLayout>
+        <TextView style="@style/Label" android:id="@+id/summaryAction" android:textSize="13sp"
+            android:textColor="@color/accent"/>
+    </com.gomoku.PositionSummary>
+    <com.gomoku.MoveStrip android:id="@+id/moveStrip" android:layout_width="match_parent" android:layout_height="70dp"
+        android:visibility="gone" android:orientation="horizontal" android:gravity="center" android:splitMotionEvents="false"/>
+    <LinearLayout android:id="@+id/engineStatus" android:layout_width="match_parent" android:layout_height="48dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <View android:id="@+id/light" android:layout_width="8dp" android:layout_height="8dp"
+            android:layout_marginStart="5dp" android:layout_marginEnd="8dp" android:background="@drawable/bg_light"/>
+        <TextView style="@style/Label.Secondary" android:id="@+id/tvStatus" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:layout_width="0dp" android:layout_weight="1"
+            android:textSize="13sp" android:maxLines="2" android:ellipsize="end" android:text="@string/loading"/>
+        <Button style="@style/Control.Tool" android:id="@+id/btnReturnPly" android:visibility="gone"
+            android:layout_width="wrap_content" android:layout_marginEnd="4dp" android:minWidth="64dp"
+            android:background="@drawable/bg_return_ply" android:textColor="@color/accent"
+            android:paddingStart="10dp" android:paddingEnd="10dp" android:fontFeatureSettings="tnum"/>
+        <Button style="@style/Control.Tool" android:id="@+id/btnPower" android:layout_width="wrap_content"
+            android:minWidth="65dp" android:paddingStart="6dp" android:paddingEnd="4dp"
+            android:textColor="@color/ink" android:drawableEnd="@drawable/ic_expand" android:drawablePadding="2dp" android:text="@string/balanced" android:contentDescription="@string/performance"/>
+    </LinearLayout>
+</LinearLayout>

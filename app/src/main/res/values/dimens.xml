@@ -1,0 +1,7 @@
+<resources>
+    <dimen name="setupTop">48dp</dimen>
+    <dimen name="setupBottom">8dp</dimen>
+    <dimen name="setupGap">6dp</dimen>
+    <dimen name="setupControls">48dp</dimen>
+    <dimen name="setupSideInset">4dp</dimen>
+</resources>

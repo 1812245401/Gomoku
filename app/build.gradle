@@ -1,25 +1,55 @@
-apply plugin: 'com.android.application'
+plugins {
+    id 'com.android.application'
+}
 
 android {
-    compileSdkVersion 33
-    buildToolsVersion "33.0.0"
+    namespace 'com.gomoku'
+    compileSdk 35
+    buildFeatures { buildConfig true }
 
     defaultConfig {
-        applicationId "com.gomoku"
-        minSdkVersion 19
-        targetSdkVersion 28
-        versionCode 5
-        versionName "1.4"
+        applicationId 'com.gomoku.yiyan'
+        manifestPlaceholders = [appLabel: "弈研"]
+        minSdk 21
+        targetSdk 35
+        versionCode 23
+        versionName "2.0"
+        ndk { abiFilters 'arm64-v8a' }
     }
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            manifestPlaceholders = [appLabel: "弈研 · 调试"]
+        }
+    }
+    // Install the executable in the read-only native library directory.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += ['**/*.so']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            maxHeapSize = '768m'
         }
     }
 }
 
 dependencies {
-    implementation fileTree(dir: "libs", include: ["*.jar"])
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.12.2'
 }

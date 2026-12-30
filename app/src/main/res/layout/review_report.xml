@@ -1,0 +1,35 @@
+<com.gomoku.ReviewPanel xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/reportContent"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp"
+    android:paddingTop="6dp" android:paddingBottom="14dp">
+    <TextView style="@style/Label" android:layout_width="match_parent" android:layout_height="44dp"
+        android:gravity="center_vertical" android:textSize="16sp" android:fontFeatureSettings="tnum"
+        android:id="@+id/reviewTitle" android:text="@string/black_score"/>
+    <com.gomoku.ScoreGraph android:id="@+id/chart" android:layout_width="match_parent" android:layout_height="144dp"/>
+    <LinearLayout android:id="@+id/playedPoints" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="48dp">
+        <TextView style="@style/Label.Secondary" android:id="@+id/compare" android:layout_width="0dp"
+            android:layout_weight="1" android:paddingTop="8dp" android:paddingBottom="6dp" android:lineSpacingExtra="3dp"/>
+        <Button style="@style/Control.Tool" android:id="@+id/tryReview" android:background="@drawable/bg_menu"
+            android:layout_width="wrap_content" android:minWidth="62dp" android:layout_marginStart="6dp"
+            android:textColor="@color/accent" android:text="@string/variation" android:visibility="gone"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/swings" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+        <Button style="@style/Control.Icon" android:id="@+id/critical" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:minHeight="48dp" android:maxLines="2"
+            android:gravity="start|center_vertical" android:textColor="@color/accent" android:text="@string/largest_swing"/>
+        <Button style="@style/Control.Tool" android:id="@+id/allSwings" android:layout_width="58dp"
+            android:textColor="@color/accent" android:drawableEnd="@drawable/ic_expand"
+            android:layout_marginStart="4dp" android:visibility="gone"/>
+    </LinearLayout>
+    <com.gomoku.StudySegment style="@style/Segment" android:id="@+id/reviewDepth" android:layout_marginTop="6dp"
+        android:paddingTop="0dp" android:paddingBottom="0dp" android:background="@drawable/bg_rule_track">
+        <Button style="@style/Control.Equal" android:id="@+id/quickReview" android:text="@string/quick_review"/>
+        <Button style="@style/Control.Equal" android:id="@+id/standardReview" android:text="@string/standard_review"/>
+        <Button style="@style/Control.Equal" android:id="@+id/deepReview" android:text="@string/deep_review"/>
+    </com.gomoku.StudySegment>
+    <TextView style="@style/Label.Secondary" android:id="@+id/reviewCost"
+        android:layout_width="match_parent" android:gravity="center" android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp" android:fontFeatureSettings="tnum"/>
+</com.gomoku.ReviewPanel>

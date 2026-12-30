@@ -1,0 +1,25 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/review" android:layout_width="match_parent" android:layout_height="48dp"
+    android:orientation="horizontal" android:gravity="center_vertical" android:splitMotionEvents="false">
+    <Button style="@style/Control.Jump" android:id="@+id/btnPrev" android:drawableStart="@drawable/ic_previous" android:text="@string/previous" android:layout_width="wrap_content" android:minWidth="64dp" android:paddingStart="3dp" android:paddingEnd="3dp" android:contentDescription="@string/previous_help"/>
+    <com.gomoku.MoveSlider android:id="@+id/history" android:layout_width="0dp" android:layout_height="48dp"
+        android:layout_weight="1" android:contentDescription="@string/review_progress" android:max="1"
+        android:paddingLeft="12dp" android:paddingRight="12dp"
+        android:progressDrawable="@drawable/progress" android:thumb="@drawable/thumb"
+        android:splitTrack="false" android:maxHeight="4dp" android:minHeight="4dp"/>
+    <TextView style="@style/Label" android:id="@+id/count" android:layout_height="48dp" android:layout_marginStart="6dp"
+        android:gravity="center" android:maxLines="1" android:textSize="13sp" android:text="@string/initial_count" android:minWidth="48dp"
+        android:fontFeatureSettings="tnum" android:contentDescription="@string/count"/>
+    <Button style="@style/Control.Jump" android:id="@+id/btnNext" android:drawableEnd="@drawable/ic_forward" android:text="@string/next" android:layout_width="wrap_content" android:minWidth="64dp" android:paddingStart="3dp" android:paddingEnd="3dp" android:contentDescription="@string/next_help"/>
+    <LinearLayout android:id="@+id/openingTools" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:visibility="gone" android:orientation="horizontal" android:gravity="center">
+        <Button style="@style/Control.Opening" android:id="@+id/quickOpen"
+            android:drawableStart="@drawable/ic_import_file" android:text="@string/open_sgf"/>
+        <View android:layout_width="1dp" android:layout_height="16dp" android:background="@color/rail"
+            android:importantForAccessibility="no"/>
+        <Button style="@style/Control.Opening" android:id="@+id/quickPaste"
+            android:drawableStart="@drawable/ic_paste" android:text="@string/paste_sgf"/>
+    </LinearLayout>
+    <ViewStub android:id="@+id/turnStub" android:layout="@layout/setup_turn"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+</LinearLayout>

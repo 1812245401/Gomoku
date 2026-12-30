@@ -1,0 +1,14 @@
+<resources>
+    <style name="Motion_sheet">
+        <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/sheet_exit</item>
+    </style>
+    <style name="Motion_popover">
+        <item name="android:windowEnterAnimation">@anim/popover_enter</item>
+        <item name="android:windowExitAnimation">@anim/popover_exit</item>
+    </style>
+    <style name="Motion_card">
+        <item name="android:windowEnterAnimation">@anim/card_enter</item>
+        <item name="android:windowExitAnimation">@anim/card_exit</item>
+    </style>
+</resources>

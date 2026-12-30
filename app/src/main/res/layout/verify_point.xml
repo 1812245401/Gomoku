@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingBottom="10dp">
+    <com.gomoku.PointPreview android:id="@+id/detail" android:layout_width="match_parent"
+        android:layout_height="130dp" android:background="@drawable/bg_input"
+        android:contentDescription="@string/point_help"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal" android:layout_marginTop="12dp">
+        <Button android:id="@+id/chooseBlack" style="@style/Control.Pick" android:text="@string/black_stone" android:drawableTop="@drawable/bg_stone_black"/>
+        <Button android:id="@+id/chooseWhite" style="@style/Control.Pick" android:text="@string/white_stone" android:drawableTop="@drawable/bg_stone_white" android:layout_marginStart="8dp"/>
+        <Button android:id="@+id/chooseEmpty" style="@style/Control.Pick" android:text="@string/empty_point" android:drawableTop="@drawable/ic_empty" android:layout_marginStart="8dp"/>
+    </LinearLayout>
+    <Button android:id="@+id/previousQuestion" style="@style/Control"
+        android:layout_width="wrap_content" android:layout_height="48dp" android:layout_gravity="center_horizontal"
+        android:layout_marginTop="6dp" android:text="@string/question_back" android:visibility="gone"/>
+</LinearLayout>

@@ -1,0 +1,264 @@
+diff --git a/cpp/command/gtp.cpp b/cpp/command/gtp.cpp
+index b8fb010..7b90c5e 100644
+--- a/cpp/command/gtp.cpp
++++ b/cpp/command/gtp.cpp
+@@ -14,9 +14,65 @@
+ #include "../tests/tests.h"
+ #include "../command/commandline.h"
+ #include "../main.h"
++#include "../game/gamelogic.h"
+ 
+ using namespace std;
+ 
++// Stop mobile searches on checked forcing lines only. A neural score close to 1 is
++// never a proof. Simulate on copies, so even an interrupted proof cannot play a move.
++static bool studyLegal(const Board& board, const BoardHistory& hist, Player pla, Loc loc) {
++  if(loc == Board::NULL_LOC || loc == Board::PASS_LOC || !hist.isLegal(board,loc,pla))
++    return false;
++  return pla != P_BLACK || hist.rules.basicRule != Rules::BASICRULE_RENJU || !board.isForbidden(loc);
++}
++
++static Loc studyFive(const Board& board, const BoardHistory& hist, Player pla) {
++  for(int y = 0; y < board.y_size; y++) {
++    for(int x = 0; x < board.x_size; x++) {
++      Loc p = Location::getLoc(x,y,board.x_size);
++      if(GameLogic::getMovePriority(board,hist,pla,p) == GameLogic::MP_SUDDEN_WIN &&
++         studyLegal(board,hist,pla,p))
++        return p;
++    }
++  }
++  return Board::NULL_LOC;
++}
++
++static string studyProof(Board board, BoardHistory history, Player attacker) {
++  const Player defender = getOpp(attacker);
++  vector<Loc> line;
++  // Require an actual legal five at the end. Each defender move must be
++  // forced by a threat of five, and the defender must have no winning reply.
++  for(int depth = 0; depth < 6; depth++) {
++    GameLogic::ResultsBeforeNN tactics;
++    tactics.init(board,history,attacker,true);
++    Loc attack = tactics.myOnlyLoc;
++    if(tactics.winner != attacker || !studyLegal(board,history,attacker,attack))
++      return "";
++    line.push_back(attack);
++    history.makeBoardMoveAssumeLegal(board,attack,attacker);
++    if(history.isGameFinished) {
++      if(history.winner != attacker)
++        return "";
++      ostringstream out;
++      out << "info move " << Location::toString(line.front(),board)
++          << " visits 0 rootVisits 0 winrate 1 proof " << line.size() << " order 0 pv";
++      for(Loc p : line) out << " " << Location::toString(p,board);
++      return out.str();
++    }
++    if(studyFive(board,history,defender) != Board::NULL_LOC)
++      return "";
++    Loc reply = studyFive(board,history,attacker);
++    if(!studyLegal(board,history,defender,reply))
++      return "";
++    line.push_back(reply);
++    history.makeBoardMoveAssumeLegal(board,reply,defender);
++    if(history.isGameFinished)
++      return "";
++  }
++  return "";
++}
++
+ static const vector<string> knownCommands = {
+   //Basic GTP commands
+   "protocol_version",
+@@ -33,6 +89,9 @@ static const vector<string> knownCommands = {
+ 
+   "clear_board",
+   "set_position",
++  "gomoku-play",
++  "gomoku-review",
++  "gomoku-proof",
+   "komi",
+   "play",
+   "undo",
+@@ -644,6 +703,7 @@ struct GTPEngine {
+           out << "info";
+           out << " move " << Location::toString(data.move,board);
+           out << " visits " << data.numVisits;
++          if(i == 0) out << " rootVisits " << search->getRootVisits() << " nnEvals " << nnEval->numRowsProcessed();
+           out << " utility " << utility;
+           out << " winrate " << winrate;
+           out << " scoreMean " << drawrate;
+@@ -1275,6 +1335,7 @@ int MainCmds::gtp(const vector<string>& args) {
+   }
+ 
+   bool currentlyAnalyzing = false;
++  bool limitedReview = false;
+   string line;
+   while(getline(cin,line)) {
+     //Parse command, extracting out the command itself, the arguments, and any GTP id number for the command.
+@@ -1289,6 +1350,10 @@ int MainCmds::gtp(const vector<string>& args) {
+       if(currentlyAnalyzing) {
+         currentlyAnalyzing = false;
+         engine->stopAndWait();
++        if(limitedReview) {
++          engine->bot->setParams(engine->params);
++          limitedReview = false;
++        }
+         cout << endl;
+       }
+ 
+@@ -1928,7 +1993,66 @@ int MainCmds::gtp(const vector<string>& args) {
+       }
+     }
+ 
+-    else if(command == "set_position") {
++    else if(command == "gomoku-proof") {
++      Player pla;
++      if(pieces.size() != 1 || !PlayerIO::tryParsePlayer(pieces[0],pla)) {
++        responseIsError = true;
++        response = "expected player";
++      }
++      else {
++        engine->bot->stopAndWait();
++        response = studyProof(engine->bot->getRootBoard(),engine->bot->getRootHist(),pla);
++        maybeStartPondering = false;
++      }
++    }
++
++    else if(command == "gomoku-review") {
++      // A single bounded result, using the cancellable streaming GTP handshake.
++      Player pla;
++      int visits = 0;
++      if(pieces.size() != 2 || !PlayerIO::tryParsePlayer(pieces[0],pla) ||
++         !Global::tryStringToInt(pieces[1],visits) || visits < 2 || visits > 128) {
++        responseIsError = true;
++        response = "expected player and visits (2-128)";
++      }
++      else {
++        SearchParams limited = engine->params;
++        limited.maxVisits = visits;
++        limited.maxPlayouts = visits;
++        limited.maxTime = 12.0;
++        engine->bot->setParams(limited);
++        // Acknowledge before starting. The command loop remains free to interrupt
++        // a deep review on a seek, stop, rule change or thermal event.
++        cout << "=" << (hasId ? Global::intToString(id) : string()) << endl;
++        suppressResponse = true;
++        currentlyAnalyzing = limitedReview = true;
++        engine->bot->genMoveAsync(pla,id,TimeControls(),[engine,pla](Loc,int) {
++          // AsyncBot invokes onMove with its control lock held. Never stop or
++          // reconfigure it here. The next GTP input joins this callback first.
++          const Search* search = engine->bot->getSearch();
++          vector<AnalysisData> choices;
++          search->getAnalysisData(choices,0,false,engine->analysisPVLen,false);
++          ReportedSearchValues root;
++          if(choices.empty() || !search->getRootValues(root)) {
++            cout << "info move none" << endl;
++            return;
++          }
++          const Board& board = search->getRootBoard();
++          const AnalysisData& choice = choices.front();
++          double black = 0.5 * (1.0 - root.winLossValue);
++          ostringstream out;
++          out << "info move " << Location::toString(choice.move,board)
++              << " visits " << choice.numVisits << " rootVisits " << search->getRootVisits()
++              << " winrate " << (pla == P_BLACK ? black : 1.0-black)
++              << " order 0 pv ";
++          choice.writePV(out,board);
++          cout << out.str() << endl;
++        });
++        maybeStartPondering = false;
++      }
++    }
++
++    else if(command == "set_position" || command == "gomoku-play") {
+       if(pieces.size() % 2 != 0) {
+         responseIsError = true;
+         response = "Expected a space-separated sequence of <COLOR> <VERTEX> pairs but got '" + Global::concat(pieces," ") + "'";
+@@ -1959,7 +2083,14 @@ int MainCmds::gtp(const vector<string>& args) {
+           initialStones.push_back(Move(loc,pla));
+         }
+         if(!responseIsError) {
+-          bool suc = engine->setPosition(initialStones);
++          // A study jump can replay 225 moves. Keep the real move history and acknowledge one batch.
++          bool suc = true;
++          if(command == "gomoku-play") {
++            for(const Move& move: initialStones) {
++              if(!engine->play(move.loc,move.pla)) { suc = false; break; }
++            }
++          }
++          else suc = engine->setPosition(initialStones);
+           if(!suc) {
+             responseIsError = true;
+             response = "Illegal stone placements - overlapping stones or stones with no liberties?";
+diff --git a/cpp/core/fileutils.cpp b/cpp/core/fileutils.cpp
+index 241142f..9cbfcb8 100644
+--- a/cpp/core/fileutils.cpp
++++ b/cpp/core/fileutils.cpp
+@@ -27,11 +27,11 @@ bool FileUtils::exists(const string& path) {
+ }
+ 
+ bool FileUtils::tryOpen(ifstream& in, const char* filename, std::ios_base::openmode mode) {
+-  in.open(gfs::u8path(filename), mode);
++  in.open(gfs::u8path(filename).c_str(), mode);
+   return in.good();
+ }
+ bool FileUtils::tryOpen(ofstream& out, const char* filename, std::ios_base::openmode mode) {
+-  out.open(gfs::u8path(filename), mode);
++  out.open(gfs::u8path(filename).c_str(), mode);
+   return out.good();
+ }
+ bool FileUtils::tryOpen(ifstream& in, const string& filename, std::ios_base::openmode mode) {
+@@ -41,12 +41,12 @@ bool FileUtils::tryOpen(ofstream& out, const string& filename, std::ios_base::op
+   return tryOpen(out, filename.c_str(), mode);
+ }
+ void FileUtils::open(ifstream& in, const char* filename, std::ios_base::openmode mode) {
+-  in.open(gfs::u8path(filename), mode);
++  in.open(gfs::u8path(filename).c_str(), mode);
+   if(!in.good())
+     throw IOError("Could not open file " + string(filename) + " - does not exist or invalid permissions?");
+ }
+ void FileUtils::open(ofstream& out, const char* filename, std::ios_base::openmode mode) {
+-  out.open(gfs::u8path(filename), mode);
++  out.open(gfs::u8path(filename).c_str(), mode);
+   if(!out.good())
+     throw IOError("Could not write to file " + string(filename) + " - invalid path or permissions?");
+ }
+diff --git a/cpp/program/setup.cpp b/cpp/program/setup.cpp
+index d7b9769..41ccc17 100644
+--- a/cpp/program/setup.cpp
++++ b/cpp/program/setup.cpp
+@@ -343,7 +343,7 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
+     int backendNumThreads = 1;
+ #if defined(USE_ONNX_CPU_BACKEND)
+ 
+-    // Use the globally configured numSearchThreads for ONNX intra-op threads
++    // Search workers queue evaluations. Size the one ORT pool independently.
+     backendNumThreads = cfg.getInt("backendNumThreads", 1, 4096);
+ 
+ #endif
+@@ -451,12 +451,9 @@ vector<SearchParams> Setup::loadParams(
+     else if(cfg.contains("lagBuffer"))   params.lagBuffer = cfg.getDouble("lagBuffer",        0.0, 3600.0);
+     else                                 params.lagBuffer = 0.0;
+ 
+-#if defined(USE_ONNX_CPU_BACKEND)
+-    params.numThreads = 1;  // use "backendNumThreads" instead
+-#else
+     if(cfg.contains("numSearchThreads"+idxStr)) params.numThreads = cfg.getInt("numSearchThreads"+idxStr, 1, 4096);
+     else                                        params.numThreads = cfg.getInt("numSearchThreads",        1, 4096);
+-#endif
++
+ 
+     if(cfg.contains("winLossUtilityFactor"+idxStr)) params.winLossUtilityFactor = cfg.getDouble("winLossUtilityFactor"+idxStr, 0.0, 1.0);
+     else if(cfg.contains("winLossUtilityFactor"))   params.winLossUtilityFactor = cfg.getDouble("winLossUtilityFactor",        0.0, 1.0);
+diff --git a/cpp/vcfsolver/VCFsolver.cpp b/cpp/vcfsolver/VCFsolver.cpp
+index 2307c40..2788c06 100644
+--- a/cpp/vcfsolver/VCFsolver.cpp
++++ b/cpp/vcfsolver/VCFsolver.cpp
+@@ -13,7 +13,7 @@ Hash128 VCFsolver::zob_board[2][sz][sz];
+ VCFHashTable VCFsolver::hashtable(20, 2);
+ uint64_t VCFsolver::MAXNODE = 50000;
+ #else
+-VCFHashTable VCFsolver::hashtable(25, 19);
++VCFHashTable VCFsolver::hashtable(19, 0); // 12 MiB on mobile, same depth and node limit
+ uint64_t VCFsolver::MAXNODE = 5000;
+ #endif
+ 

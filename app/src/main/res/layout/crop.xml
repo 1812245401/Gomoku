@@ -1,0 +1,18 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#131418" android:fitsSystemWindows="true">
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+    android:padding="14dp" android:orientation="vertical">
+    <TextView style="@style/Label" android:text="@string/adjust_grid" android:textColor="#FFFFFF" android:textSize="22sp"/>
+    <TextView style="@style/Label.Secondary" android:layout_marginTop="8dp"
+        android:text="@string/adjust_hint" android:textColor="#DBDDE5"/>
+    <com.gomoku.GridAdjustView android:id="@+id/view_roi_crop" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="12dp" android:layout_marginBottom="12dp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button style="@style/Control" android:id="@+id/btn_roi_reset" android:layout_width="0dp" android:layout_weight="1"
+            android:text="@string/cancel" android:textColor="#FFFFFF" android:background="@drawable/bg_menu"/>
+        <Button style="@style/Control.Action" android:id="@+id/btn_roi_confirm" android:layout_width="0dp"
+            android:layout_weight="1" android:text="@string/read_again"/>
+    </LinearLayout>
+</LinearLayout>
+</FrameLayout>

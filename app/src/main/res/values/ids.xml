@@ -1,0 +1,13 @@
+<resources>
+    <item name="goLeft" type="id"/>
+    <item name="goRight" type="id"/>
+    <item name="goUp" type="id"/>
+    <item name="goDown" type="id"/>
+    <item name="goCenter" type="id"/>
+    <item name="growGrid" type="id"/>
+    <item name="shrinkGrid" type="id"/>
+    <item name="dialogHeading" type="id"/>
+    <item name="primaryAction" type="id"/>
+    <item name="secondaryAction" type="id"/>
+    <item name="variations" type="id"/>
+</resources>

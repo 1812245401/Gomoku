@@ -1,0 +1,31 @@
+<resources>
+    <color name="canvas">#121413</color>
+    <color name="surface">#212523</color>
+    <color name="ink">#F6F7F5</color>
+    <color name="muted">#BABFBC</color>
+    <color name="accent">#87DBC0</color>
+    <color name="soft">#203F35</color>
+    <color name="danger">#FF938F</color>
+    <color name="line">#393F3C</color>
+    <color name="track">#313735</color>
+    <color name="inactive">#868F8A</color>
+    <color name="stone">#0C0F0E</color>
+    <color name="stoneEdge">#89948F</color>
+    <color name="onAction">#10221C</color>
+    <color name="stop">#BDCEC6</color>
+    <color name="ready">#66D3A5</color>
+    <color name="woodLight">#D2B892</color>
+    <color name="woodInk">#4A3726</color>
+    <color name="glassTop">#F0383E3C</color>
+    <color name="glass">#EB272D2B</color>
+    <color name="rim">#1CFFFFFF</color>
+    <color name="rail">#484F4B</color>
+    <color name="ctaStart">#F5F6F1</color>
+    <color name="ctaEnd">#E2EAE5</color>
+    <color name="highlight">#33C9EDE3</color>
+    <color name="lightEdge">#69FFFFFF</color>
+    <color name="shadeEdge">#33070807</color>
+    <color name="glassShadow">#66000000</color>
+    <color name="glassPress">#884B655D</color>
+    <color name="glassHigh">#605F756C</color>
+</resources>

@@ -2,310 +2,388 @@ package com.gomoku;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-/**
- * 卡片式对话框。
- *
- * 系统 AlertDialog 的标题 / 列表行 / 按钮由 AlertController 固定布局，
- * 无法贴合本应用的墨绿主色、20dp 圆角与字体，因此这里改用
- * android.app.Dialog + 自绘卡片重做，保证与 colors.xml / styles.xml
- * 里的设计系统一致。
- *
- * 本类只负责外观，不涉及任何棋局 / 引擎 / 存档逻辑。
- */
-final class UiDialog {
+/** One scrollable body with fixed actions. The header is the only swipe-to-dismiss area. */
+final class UiDialog extends Dialog {
+    interface OnItemClick { void onClick(int index); }
+    interface OnActionClick { void onClick(); }
+    private final Activity owner;
+    private Blur blur;
 
-    /** 列表项点击回调，index 为被点项的序号。 */
-    interface OnItemClick {
-        void onClick(int index);
+    private UiDialog(Activity owner) {
+        super(owner, R.style.UiDialogTheme);
+        this.owner = owner;
+        setOwnerActivity(owner);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        setCanceledOnTouchOutside(true);
     }
 
-    /** 底部按钮点击回调。 */
-    interface OnActionClick {
-        void onClick();
+    @Override protected void onStart() {
+        super.onStart();
+        if (owner instanceof StudyActivity) ((StudyActivity)owner).sheets.add(this);
     }
 
-    private UiDialog() {
+    @Override protected void onStop() {
+        if (blur!=null) { blur.detach(); blur=null; }
+        if (owner instanceof StudyActivity) ((StudyActivity)owner).sheetClosed(this);
+        super.onStop();
+    }
+
+    /** Let the compositor blur the underlying app only when available.
+     * A translucent backdrop must fall back immediately if Android turns off blurs. */
+    @android.annotation.TargetApi(31)
+    private static final class Blur implements java.util.function.Consumer<Boolean> {
+        private final Window window;
+        private final WindowManager manager;
+        private final View card;
+        private final float original;
+        private boolean registered;
+
+        Blur(Window window,View card) {
+            this.window=window;
+            this.card=card;
+            manager=window.getWindowManager();
+            original=window.getAttributes().dimAmount;
+        }
+
+        void attach() {
+            try {
+                if (manager==null || !manager.isCrossWindowBlurEnabled()) return;
+                manager.addCrossWindowBlurEnabledListener(this);
+                registered=true;
+                accept(true);
+            } catch (RuntimeException unsupported) {
+                // OEM compositors may not expose the optional blur service.
+                detach();
+            }
+        }
+
+        @Override public void accept(Boolean allowed) {
+            if (!card.isAttachedToWindow()) return;
+            WindowManager.LayoutParams lp=window.getAttributes();
+            if (Boolean.TRUE.equals(allowed)) {
+                int radius=Math.min(24,Math.round(6*card.getResources().getDisplayMetrics().density));
+                lp.flags|=WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                lp.setBlurBehindRadius(radius);
+                lp.dimAmount=original*.76f;
+            } else {
+                lp.flags&=~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                lp.setBlurBehindRadius(0);
+                lp.dimAmount=original;
+            }
+            card.getBackground().mutate().setAlpha(Boolean.TRUE.equals(allowed) ? 235 : 255);
+            window.setAttributes(lp);
+        }
+
+        void detach() {
+            if (!registered) return;
+            registered=false;
+            try { manager.removeCrossWindowBlurEnabledListener(this); }
+            catch (RuntimeException unsupported) { /* Optional compositor service stopped. */ }
+        }
     }
 
     static final class Builder {
-
-        private final Activity activity;
-
-        private String title;
-        private String[] items;
-        private String[] subtitles;
+        private final Activity a;
+        private final boolean narrow;
+        private String title, positiveText, negativeText;
+        private String[] items, subtitles;
         private OnItemClick itemClick;
-        private int dangerIndex = -1;
-        private View inputView;
-
-        private String positiveText;
-        private OnActionClick positiveClick;
-        private String negativeText;
-        private OnActionClick negativeClick;
+        private OnActionClick positiveClick, negativeClick;
+        private int dangerIndex = -1, selection = -1, panelHeight;
+        private boolean destructive;
+        private View input, anchor, side;
+        private int sideSize, maxWidth;
+        private UiDialog dialog;
 
         Builder(Activity activity) {
-            this.activity = activity;
+            a = activity;
+            Configuration c = a.getResources().getConfiguration();
+            narrow = c.screenWidthDp < 600 && c.screenHeightDp >= c.screenWidthDp;
         }
 
-        Builder title(String value) {
-            title = value;
-            return this;
-        }
-
-        Builder items(String[] values, OnItemClick listener) {
-            items = values;
-            itemClick = listener;
-            return this;
-        }
-
-        /** 两行式列表：主标题 + 次要说明。 */
+        Builder title(String value) { title = value; return this; }
+        Builder items(String[] values, OnItemClick listener) { return items(values,null,listener); }
         Builder items(String[] values, String[] subs, OnItemClick listener) {
             items = values;
             subtitles = subs;
             itemClick = listener;
             return this;
         }
-
-        /** 把第 index 行渲染为危险色（用于「删除」）。 */
-        Builder dangerIndex(int index) {
-            dangerIndex = index;
+        Builder selected(int index) { selection=index; return this; }
+        Builder dangerIndex(int index) { dangerIndex = index; return this; }
+        Builder panel(View view,int heightDp) { panelHeight = heightDp; return input(view); }
+        Builder input(View view) { input = view; return this; }
+        Builder beside(View board,int sizeDp) {
+            side = board;
+            sideSize = sizeDp;
+            maxWidth = sizeDp + 16 + 332;
             return this;
         }
-
-        Builder input(View view) {
-            inputView = view;
-            return this;
-        }
-
-        Builder positive(String text, OnActionClick listener) {
+        Builder width(int dp) { maxWidth = dp; return this; }
+        Builder popover(View target) { anchor = target; return this; }
+        Builder positive(String text,OnActionClick listener) {
             positiveText = text;
             positiveClick = listener;
             return this;
         }
-
-        Builder negative(String text, OnActionClick listener) {
+        Builder destructive(String text,OnActionClick listener) {
+            destructive = true;
+            return positive(text,listener);
+        }
+        Builder negative(String text,OnActionClick listener) {
             negativeText = text;
             negativeClick = listener;
             return this;
         }
+        private int dp(int value) { return UiTheme.dp(a,value); }
+        private int color(int id) { return a.getResources().getColor(id); }
 
-        void show() {
-            final Dialog dialog = new Dialog(activity, R.style.UiDialogTheme);
-
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            dialog.setCanceledOnTouchOutside(true);
-
-            LinearLayout card = new LinearLayout(activity);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackgroundResource(R.drawable.bg_dialog);
-
-            buildTitle(card);
-            buildItems(dialog, card);
-            buildInput(card);
-            buildActions(dialog, card);
-
+        Dialog show() {
+            dialog = new UiDialog(a);
+            if (a.isDestroyed() || a.isFinishing()) return dialog;
+            LinearLayout card = column();
+            card.setBackgroundResource(anchor == null ? R.drawable.bg_dialog : R.drawable.bg_popover);
+            card.setClipToOutline(true);
+            LinearLayout controls = card;
+            if (side != null) {
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setPadding(dp(16),dp(16),0,dp(16));
+                card.addView(side,dp(sideSize),dp(sideSize));
+                controls = column();
+                card.addView(controls,new LinearLayout.LayoutParams(0,dp(sideSize),1f));
+            }
+            buildTitle(controls);
+            if (items != null && items.length > 0) addBody(controls,buildItems());
+            if (input != null) addBody(controls,input);
+            buildActions(controls);
             dialog.setContentView(card);
-            applyWindow(dialog);
+            applyWindow();
             dialog.show();
+            // show() returns before the decor is attached. The hardware and
+            // visibility flags are not valid until the first window traversal.
+            if (android.os.Build.VERSION.SDK_INT>=31 && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                card.post(() -> {
+                    Window win=dialog.getWindow();
+                    if (!dialog.isShowing() || !card.isAttachedToWindow() || win==null) return;
+                    dialog.blur=new Blur(win,card);
+                    dialog.blur.attach();
+                });
+            }
+            return dialog;
+        }
+
+        private LinearLayout column() {
+            LinearLayout v = new LinearLayout(a);
+            v.setOrientation(LinearLayout.VERTICAL);
+            return v;
+        }
+
+        private void addBody(LinearLayout card, View contents) {
+            if (side != null) {
+                // The alongside content has a fixed footer and its own scrolling list.
+                card.addView(contents,new LinearLayout.LayoutParams(-1,0,1f));
+            } else if (panelHeight > 0) {
+                card.addView(contents,new LinearLayout.LayoutParams(-1,dp(panelHeight),1f));
+            } else {
+                ScrollView scroller = new ScrollView(a);
+                scroller.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+                scroller.setVerticalScrollBarEnabled(anchor == null);
+                scroller.addView(contents);
+                card.addView(scroller,new LinearLayout.LayoutParams(-1,-2,1f));
+            }
+        }
+
+        private TextView label(String text, int size, int colorId) {
+            TextView view = new TextView(a);
+            view.setText(text);
+            view.setTextSize(size);
+            view.setTextColor(color(colorId));
+            view.setIncludeFontPadding(false);
+            return view;
         }
 
         private void buildTitle(LinearLayout card) {
-            if (title == null || title.length() == 0) {
-                return;
+            if (TextUtils.isEmpty(title)) return;
+            LinearLayout header = column();
+            if (narrow) {
+                View grip = new View(a);
+                grip.setBackgroundResource(R.drawable.grip);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36),dp(5));
+                lp.gravity = Gravity.CENTER_HORIZONTAL;
+                lp.topMargin = dp(8);
+                header.addView(grip,lp);
+                header.setOnTouchListener(new SheetDrag(dialog,card,dp(68)));
             }
-
-            TextView view = new TextView(activity);
-            view.setText(title);
-            view.setTextSize(17);
-            view.setTextColor(activity.getResources().getColor(R.color.ink));
-            view.setTypeface(
-                    Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            view.setPadding(
-                    UiTheme.dp(activity, 20),
-                    UiTheme.dp(activity, 18),
-                    UiTheme.dp(activity, 20),
-                    UiTheme.dp(activity, 14));
-
-            card.addView(view, new LinearLayout.LayoutParams(-1, -2));
+            TextView heading = label(title,20,R.color.ink);
+            heading.setId(R.id.dialogHeading);
+            heading.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+            heading.setMaxLines(2);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setPadding(dp(20),dp(side!=null ? 10 : narrow ? 12 : 21),dp(20),dp(side!=null ? 6 : 16));
+            if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+            header.addView(heading,-1,-2);
+            card.addView(header,-1,-2);
         }
 
-        private void buildItems(final Dialog dialog, LinearLayout card) {
-            if (items == null || items.length == 0) {
-                return;
-            }
-
-            addDivider(card, 0);
-
+        private LinearLayout buildItems() {
+            LinearLayout list = column();
             for (int i = 0; i < items.length; i++) {
                 final int index = i;
-
-                LinearLayout row = new LinearLayout(activity);
-                row.setOrientation(LinearLayout.VERTICAL);
+                if (i > 0) divider(list,20);
+                LinearLayout row = column();
+                row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setBackgroundResource(R.drawable.bg_dialog_item);
-                row.setClickable(true);
-                row.setMinimumHeight(UiTheme.dp(activity, 52));
-                row.setPadding(
-                        UiTheme.dp(activity, 20),
-                        UiTheme.dp(activity, 14),
-                        UiTheme.dp(activity, 20),
-                        UiTheme.dp(activity, 14));
-
-                TextView primary = new TextView(activity);
-                primary.setText(items[i]);
-                primary.setTextSize(15);
-                primary.setTextColor(activity.getResources().getColor(
-                        i == dangerIndex ? R.color.danger : R.color.ink));
-                row.addView(primary, new LinearLayout.LayoutParams(-1, -2));
-
-                if (subtitles != null && i < subtitles.length
-                        && subtitles[i] != null
-                        && subtitles[i].length() > 0) {
-                    TextView sub = new TextView(activity);
-                    sub.setText(subtitles[i]);
-                    sub.setTextSize(12);
-                    sub.setTextColor(activity.getResources().getColor(
-                            R.color.muted));
-
-                    LinearLayout.LayoutParams subLp =
-                            new LinearLayout.LayoutParams(-1, -2);
-                    subLp.topMargin = UiTheme.dp(activity, 3);
-                    row.addView(sub, subLp);
+                row.setFocusable(true);
+                row.setMinimumHeight(dp(52));
+                row.setPadding(dp(20),dp(12),dp(20),dp(12));
+                TextView primary = label(items[i],16,i == dangerIndex ? R.color.danger : R.color.ink);
+                if (selection == i) {
+                    row.setSelected(true);
+                    primary.setTextColor(color(R.color.accent));
+                    primary.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+                    primary.setCompoundDrawablePadding(dp(8));
+                    primary.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,R.drawable.ic_selected,0);
                 }
-
-                row.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        dialog.dismiss();
-                        if (itemClick != null) {
-                            itemClick.onClick(index);
-                        }
-                    }
-                });
-
-                card.addView(row, new LinearLayout.LayoutParams(-1, -2));
-
-                if (i < items.length - 1) {
-                    addDivider(card, 20);
+                primary.setMaxLines(3);
+                primary.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(primary,-1,-2);
+                if (subtitles != null && i < subtitles.length && !TextUtils.isEmpty(subtitles[i])) {
+                    TextView sub = label(subtitles[i],13,R.color.muted);
+                    sub.setPadding(0,dp(5),0,0);
+                    row.addView(sub,-1,-2);
                 }
-            }
-        }
-
-        private void buildInput(LinearLayout card) {
-            if (inputView == null) {
-                return;
-            }
-            card.addView(inputView, new LinearLayout.LayoutParams(-1, -2));
-        }
-
-        private void buildActions(final Dialog dialog, LinearLayout card) {
-            if (positiveText == null && negativeText == null) {
-                return;
-            }
-
-            addDivider(card, 0);
-
-            LinearLayout bar = new LinearLayout(activity);
-            bar.setOrientation(LinearLayout.HORIZONTAL);
-            bar.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            bar.setPadding(
-                    UiTheme.dp(activity, 12),
-                    UiTheme.dp(activity, 8),
-                    UiTheme.dp(activity, 12),
-                    UiTheme.dp(activity, 8));
-
-            if (negativeText != null) {
-                bar.addView(buildAction(dialog, negativeText,
-                        R.color.muted, negativeClick));
-            }
-            if (positiveText != null) {
-                bar.addView(buildAction(dialog, positiveText,
-                        R.color.accent, positiveClick));
-            }
-
-            card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        }
-
-        private TextView buildAction(final Dialog dialog, String text,
-                int colorRes, final OnActionClick listener) {
-
-            TextView button = new TextView(activity);
-            button.setText(text);
-            button.setTextSize(14);
-            button.setTextColor(activity.getResources().getColor(colorRes));
-            button.setTypeface(
-                    Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            button.setGravity(Gravity.CENTER);
-            button.setBackgroundResource(R.drawable.bg_dialog_item);
-            button.setClickable(true);
-            button.setMinWidth(UiTheme.dp(activity, 64));
-            button.setPadding(
-                    UiTheme.dp(activity, 16),
-                    UiTheme.dp(activity, 10),
-                    UiTheme.dp(activity, 16),
-                    UiTheme.dp(activity, 10));
-
-            LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = UiTheme.dp(activity, 4);
-            button.setLayoutParams(lp);
-
-            button.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
+                row.setOnClickListener(v -> {
                     dialog.dismiss();
-                    if (listener != null) {
-                        listener.onClick();
-                    }
-                }
-            });
+                    if (itemClick != null) itemClick.onClick(index);
+                });
+                list.addView(row,-1,-2);
+            }
+            return list;
+        }
 
+        private void buildActions(LinearLayout card) {
+            if (positiveText == null && negativeText == null) return;
+            divider(card,0);
+            LinearLayout bar = new LinearLayout(a);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPadding(dp(12),dp(9),dp(12),dp(11));
+            if (negativeText != null) bar.addView(action(negativeText,false,negativeClick));
+            if (positiveText != null) bar.addView(action(positiveText,true,positiveClick));
+            card.addView(bar,-1,-2);
+        }
+
+        private TextView action(String text,boolean primary,OnActionClick callback) {
+            TextView button = label(text,16,primary ? R.color.onAction : R.color.accent);
+            if (primary && destructive) button.setTextColor(Color.WHITE);
+            button.setId(primary ? R.id.primaryAction : R.id.secondaryAction);
+            button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            button.setGravity(Gravity.CENTER);
+            button.setFocusable(true);
+            button.setMinHeight(dp(48));
+            button.setPadding(dp(8),dp(10),dp(8),dp(10));
+            button.setBackgroundResource(!primary ? R.drawable.bg_dialog_item :
+                    destructive ? R.drawable.bg_danger : R.drawable.bg_button_primary);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-2,primary ? 1.25f : 1f);
+            if (primary && negativeText != null) lp.setMarginStart(dp(8));
+            button.setLayoutParams(lp);
+            button.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (callback != null) callback.onClick();
+            });
             return button;
         }
 
-        private void applyWindow(Dialog dialog) {
-            Window window = dialog.getWindow();
-            if (window == null) {
-                return;
+        private void applyWindow() {
+            Window win = dialog.getWindow();
+            if (win == null) return;
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = win.getAttributes();
+            View decor = a.getWindow().getDecorView();
+            int width = decor.getWidth() > 0 ? decor.getWidth() : a.getResources().getDisplayMetrics().widthPixels;
+            lp.width = Math.min(width-dp(narrow ? 20 : 40),dp(maxWidth > 0 ? maxWidth : panelHeight > 0 ? 508 : 446));
+            lp.dimAmount = .30f;
+            lp.windowAnimations = R.style.Motion_card;
+            if (anchor != null) {
+                Rect frame = new Rect();
+                anchor.getWindowVisibleDisplayFrame(frame);
+                int[] point = new int[2];
+                anchor.getLocationOnScreen(point);
+                int usable = frame.width() > 0 ? frame.width() : width;
+                lp.width = Math.min(dp(244),usable-dp(20));
+                lp.gravity = Gravity.TOP | Gravity.LEFT;
+                lp.x = Math.max(dp(10),Math.min(usable-dp(10),point[0]-frame.left+anchor.getWidth()+dp(6))-lp.width);
+                lp.y = Math.max(dp(6),point[1]-frame.top+anchor.getHeight()+dp(8));
+                int available = frame.height()-lp.y-dp(10);
+                if (available > 0) {
+                    input.measure(View.MeasureSpec.makeMeasureSpec(lp.width,View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+                    lp.height = Math.min(input.getMeasuredHeight(),available);
+                }
+                lp.dimAmount = .13f;
+                lp.windowAnimations = R.style.Motion_popover;
+            } else if (narrow) {
+                lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                lp.y = dp(8);
+                lp.windowAnimations = R.style.Motion_sheet;
             }
-
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-
-            WindowManager.LayoutParams lp = window.getAttributes();
-            int screen = activity.getResources()
-                    .getDisplayMetrics().widthPixels;
-            int margin = UiTheme.dp(activity, 32);
-            int max = UiTheme.dp(activity, 360);
-            int width = Math.min(screen - margin * 2, max);
-            if (width > 0) {
-                lp.width = width;
-            }
-            window.setAttributes(lp);
+            win.setAttributes(lp);
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE |
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
 
-        private void addDivider(LinearLayout parent, int insetDp) {
-            View line = new View(activity);
-            line.setBackgroundColor(
-                    activity.getResources().getColor(R.color.line));
+        private void divider(LinearLayout parent,int inset) {
+            View line = new View(a);
+            line.setBackgroundColor(color(R.color.line));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2));
+            lp.leftMargin = lp.rightMargin = dp(inset);
+            parent.addView(line,lp);
+        }
+    }
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    -1, UiTheme.dp(activity, 1));
-            if (insetDp > 0) {
-                int inset = UiTheme.dp(activity, insetDp);
-                lp.leftMargin = inset;
-                lp.rightMargin = inset;
+    private static final class SheetDrag implements View.OnTouchListener {
+        private final Dialog dialog;
+        private final View card;
+        private final int threshold;
+        private float start;
+
+        SheetDrag(Dialog dialog,View card,int threshold) {
+            this.dialog = dialog;
+            this.card = card;
+            this.threshold = threshold;
+        }
+
+        @Override public boolean onTouch(View v,MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    card.animate().cancel();
+                    start = e.getRawY()-card.getTranslationY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    card.setTranslationY(Math.max(0,e.getRawY()-start));
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (card.getTranslationY() > threshold) { dialog.cancel(); return true; }
+                    // fall through to return to rest after an incomplete drag
+                case MotionEvent.ACTION_CANCEL:
+                    card.animate().translationY(0).setDuration(165).start();
+                    return true;
+                default: return true;
             }
-
-            parent.addView(line, lp);
         }
     }
 }
